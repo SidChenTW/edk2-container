@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: ShellCheck
+        run: shellcheck --severity=warning --exclude=SC1091 run.sh scripts/*.sh tests/*.sh
+
+  firmware:
+    name: ${{ matrix.host }} / ${{ matrix.engine }} / ${{ matrix.build_type }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04, ubuntu-24.04-arm]
+        engine: [docker, podman]
+        include:
+          - engine: docker
+            build_type: DEBUG
+          - engine: podman
+            build_type: RELEASE
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 60
+    env:
+      CONTAINER_ENGINE: ${{ matrix.engine }}
+      BUILD_TYPE: ${{ matrix.build_type }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Podman if missing
+        if: matrix.engine == 'podman'
+        run: command -v podman || { sudo apt-get update && sudo apt-get install -y podman; }
+      - name: Build image
+        run: ./run.sh build
+      - name: Build X64 and AARCH64 firmware
+        run: ./run.sh make all "$BUILD_TYPE"
+      - name: Test, including QEMU boot
+        run: ./run.sh test
+      - name: Upload test logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-logs-${{ matrix.host }}-${{ matrix.engine }}
+          path: work/test-logs/*.log
+          if-no-files-found: ignore
