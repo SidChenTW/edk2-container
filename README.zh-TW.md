@@ -135,9 +135,9 @@ qemu-system-aarch64 -nographic -M virt -cpu cortex-a57 -m 1024 -net none \
 
 | 變數 | 預設 | 說明 |
 |---|---|---|
-| `EDK2_REF` | `edk2-stable202608` | 指定 tag/branch；設為空字串（`EDK2_REF=`）= 預設分支。只在第一次 clone 時生效 |
+| `EDK2_REF` | `edk2-stable202608` | 指定 tag/branch；設為空字串（`EDK2_REF=`）= 預設分支。只在第一次 clone 時生效；現有原始碼版本不同時，`edk2-build` 會警告並沿用現有版本 |
 | `TOOLCHAIN` | `GCC` | 舊版 EDK2 用 `GCC5` |
-| `EDK2_DIR` | `/work/edk2` | 原始碼位置 |
+| `EDK2_DIR` | `/work/edk2` | 原始碼位置（容器內的路徑）。請放在 `/work` 底下，否則容器結束後會消失 |
 | `JOBS` | `nproc` | 平行編譯數 |
 
 ```bash

@@ -135,9 +135,9 @@ Set them on the Mac (`run.sh` forwards them with `--env`) or inside `./run.sh sh
 
 | Variable | Default | Description |
 |---|---|---|
-| `EDK2_REF` | `edk2-stable202608` | Tag/branch to use; an empty string (`EDK2_REF=`) means the default branch. Only applies on the first clone |
+| `EDK2_REF` | `edk2-stable202608` | Tag/branch to use; an empty string (`EDK2_REF=`) means the default branch. Only applies on the first clone; if the existing source is at a different version, `edk2-build` prints a warning and keeps it |
 | `TOOLCHAIN` | `GCC` | Use `GCC5` for older EDK2 |
-| `EDK2_DIR` | `/work/edk2` | Source location |
+| `EDK2_DIR` | `/work/edk2` | Source location, as a path inside the container. Keep it under `/work`, or it is lost when the container exits |
 | `JOBS` | `nproc` | Parallel build jobs |
 
 ```bash

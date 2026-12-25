@@ -8,9 +8,11 @@ set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p work
 IMAGE=edk2-dev
-RUN_OPTS=(--rm -it --cpus "${CPUS:-4}" --memory "${MEM:-8g}" --volume "$PWD/work:/work")
+RUN_OPTS=(--rm -i --cpus "${CPUS:-4}" --memory "${MEM:-8g}" --volume "$PWD/work:/work")
+# 只有在終端機執行時才配置 TTY，讓排程、CI 或管線也能使用
+if [ -t 0 ] && [ -t 1 ]; then RUN_OPTS+=(-t); fi
 # 把有設定的 edk2-build 變數轉傳進容器
-for v in EDK2_REF TOOLCHAIN JOBS BUILD_TYPE SKIP_QEMU QEMU_TIMEOUT; do
+for v in EDK2_DIR EDK2_REF TOOLCHAIN JOBS BUILD_TYPE SKIP_QEMU QEMU_TIMEOUT; do
   if [ -n "${!v+x}" ]; then RUN_OPTS+=(--env "$v=${!v}"); fi
 done
 
