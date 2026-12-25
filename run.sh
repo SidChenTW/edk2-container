@@ -17,7 +17,8 @@ for v in EDK2_DIR EDK2_REF TOOLCHAIN JOBS BUILD_TYPE SKIP_QEMU QEMU_TIMEOUT; do
 done
 
 case "${1:-}" in
-  build) container system start >/dev/null 2>&1 || true
+  build) # 不隱藏輸出：第一次使用時，這裡會詢問是否安裝預設 kernel
+         container system start || echo "警告：container system start 失敗，仍會嘗試建立映像" >&2
          container build --tag "$IMAGE" --file Containerfile . ;;
   shell) container run "${RUN_OPTS[@]}" "$IMAGE" ;;
   make)  shift; container run "${RUN_OPTS[@]}" "$IMAGE" edk2-build "$@" ;;
