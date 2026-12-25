@@ -1,5 +1,6 @@
 # EDK2 開發環境（arm64 與 amd64 主機皆為原生映像，都能編 X64 與 AARCH64）
-FROM docker.io/library/ubuntu:24.04
+# 固定 digest（多架構索引），更新由 Dependabot 開 PR 提議
+FROM docker.io/library/ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09
 
 ENV DEBIAN_FRONTEND=noninteractive
 # 原生架構的 gcc 由 build-essential 提供（同樣有 <arch>-linux-gnu-gcc 這個名稱），只需再裝另一個架構的 cross gcc

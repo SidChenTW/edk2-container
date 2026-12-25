@@ -12,13 +12,16 @@
 
 ## 已驗證環境
 
-- 2026-12-25：EDK2 `edk2-stable202608`，toolchain `GCC`，x86_64 Linux 主機，`./run.sh test` 23 項全部通過（含兩種架構的 QEMU 開機）
-  - Docker 29.10.2：`DEBUG`
-  - Podman 4.9.3（rootless）：`RELEASE`
-- 尚未驗證：arm64 主機搭配目前的映像、macOS 上的 Docker／Podman、Windows（WSL2）
+每個 PR 都會由 CI 執行 `./run.sh test`（23 項，含兩種架構的 QEMU 開機），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
-> 備註：`Containerfile` 使用 `ubuntu:24.04` tag 而非固定 digest，重建時會取得較新的套件與安全更新，但結果可能與上述驗證時不同。
-> 若需完全可重現，可改為 `FROM docker.io/library/ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`。
+| Linux 主機 | Docker | Podman |
+|---|---|---|
+| x86_64 | `DEBUG` | `RELEASE` |
+| arm64 | `DEBUG` | `RELEASE` |
+
+尚未驗證：macOS 上的 Docker／Podman、Windows（WSL2）。
+
+> 備註：`Containerfile` 以 digest 固定基礎映像，Dependabot 每月會開 PR 提議更新，並由 CI 驗證。用 `apt-get` 安裝的套件沒有固定版本，重建映像時仍可能取得較新的版本。
 
 ## 需求
 

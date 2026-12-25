@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # Containerfile 的基礎映像：只更新 24.04 的 digest，不自動換 Ubuntu 版本
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      - dependency-name: "*ubuntu"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
