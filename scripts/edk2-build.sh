@@ -47,8 +47,9 @@ cd "$EDK2_DIR"
 set --  # 清空參數，避免 edksetup.sh 把 build 參數當成它的選項
 set +u; source edksetup.sh; set -u
 
-# GCC_BIN 由 Containerfile 的 ENV 設定
+# GCC_BIN 與 GCC_AARCH64_PREFIX 由 Containerfile 的 ENV 設定
 export ${TOOLCHAIN}_X64_PREFIX=x86_64-linux-gnu-   # 舊版 GCC5 相容
+export ${TOOLCHAIN}_AARCH64_PREFIX=aarch64-linux-gnu-
 
 build_x64()     { build -a X64     -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p OvmfPkg/OvmfPkgX64.dsc; }
 build_aarch64() { build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p ArmVirtPkg/ArmVirtQemu.dsc; }
@@ -62,4 +63,4 @@ esac
 
 echo "完成。輸出："
 ls -1 Build/OvmfX64/${BUILD_TYPE}_${TOOLCHAIN}/FV/OVMF.fd 2>/dev/null || true
-ls -1 Build/ArmVirtQemu-AARCH64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd 2>/dev/null || true
+ls -1 Build/ArmVirtQemu-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd 2>/dev/null || true

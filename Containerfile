@@ -1,17 +1,24 @@
-# EDK2 開發環境（arm64 原生映像，含 X64 cross 與 AARCH64 原生 toolchain）
+# EDK2 開發環境（arm64 與 amd64 主機皆為原生映像，都能編 X64 與 AARCH64）
 FROM docker.io/library/ubuntu:24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# 原生架構的 gcc 由 build-essential 提供（同樣有 <arch>-linux-gnu-gcc 這個名稱），只需再裝另一個架構的 cross gcc
+RUN case "$(dpkg --print-architecture)" in \
+      arm64) cross="gcc-x86-64-linux-gnu g++-x86-64-linux-gnu" ;; \
+      amd64) cross="gcc-aarch64-linux-gnu g++-aarch64-linux-gnu" ;; \
+      *) echo "不支援的主機架構：$(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && apt-get update && apt-get install -y --no-install-recommends \
       build-essential uuid-dev acpica-tools nasm \
       python3 python3-venv python-is-python3 \
       git ca-certificates \
-      gcc-x86-64-linux-gnu g++-x86-64-linux-gnu \
+      $cross \
       qemu-system-x86 qemu-system-arm \
     && rm -rf /var/lib/apt/lists/*
 
-# EDK2 GCC toolchain 的 X64 cross 前綴（GCC_X64_PREFIX = ENV(GCC_BIN)）；AARCH64 用 GCC_AARCH64_PREFIX，不受影響
+# EDK2 GCC toolchain 的前綴：X64 讀 GCC_BIN，AARCH64 讀 GCC_AARCH64_PREFIX。兩種主機架構都用完整名稱，行為一致
 ENV GCC_BIN=x86_64-linux-gnu-
+ENV GCC_AARCH64_PREFIX=aarch64-linux-gnu-
 
 COPY scripts/edk2-build.sh /usr/local/bin/edk2-build
 RUN chmod +x /usr/local/bin/edk2-build

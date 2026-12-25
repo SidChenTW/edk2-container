@@ -2,16 +2,21 @@
 
 **English** | [繁體中文](README.zh-TW.md)
 
-A development environment for building [EDK2](https://github.com/tianocore/edk2) UEFI firmware on Apple Silicon Macs using [Apple container](https://github.com/apple/container).
+A development environment for building [EDK2](https://github.com/tianocore/edk2) UEFI firmware in a container on macOS, Linux and Windows (WSL2).
 
-- Image: Ubuntu 24.04 (native arm64)
-- AARCH64: builds `ArmVirtPkg/ArmVirtQemu.dsc` with native GCC
-- X64: builds `OvmfPkg/OvmfPkgX64.dsc` with the `x86_64-linux-gnu-` cross GCC
+- Image: Ubuntu 24.04 (native on both arm64 and x86_64 hosts)
+- AARCH64: builds `ArmVirtPkg/ArmVirtQemu.dsc` with `aarch64-linux-gnu-gcc`
+- X64: builds `OvmfPkg/OvmfPkgX64.dsc` with `x86_64-linux-gnu-gcc`
+- Whichever of the two does not match the host is installed as a cross compiler
 - Includes `qemu-system-x86_64` / `qemu-system-aarch64` for boot testing
 
 ## Verified environment
 
-- 2026-11-22: EDK2 `edk2-stable202608`, toolchain `GCC`; both `DEBUG` and `RELEASE` pass all 21 checks of `./run.sh test` (including X64 and AARCH64 booting to the UEFI Shell in QEMU and running `startup.nsh`)
+- 2026-12-25: EDK2 `edk2-stable202608`, toolchain `GCC`, x86_64 Linux host; all 23 checks of `./run.sh test` pass, including both QEMU boots
+  - Docker 29.10.2: `DEBUG`
+  - Podman 4.9.3 (rootless): `RELEASE`
+- Not verified yet: arm64 hosts with the current image, Docker/Podman on macOS, and Windows (WSL2)
+- 2026-11-22 (earlier version, with Apple `container`, since [removed](docs/apple-container.md)): EDK2 `edk2-stable202608`, toolchain `GCC`; both `DEBUG` and `RELEASE` pass all 21 checks of `./run.sh test` (including X64 and AARCH64 booting to the UEFI Shell in QEMU and running `startup.nsh`)
   - Apple `container` CLI 1.7.1 (commit `a15b460`), Apple Silicon Mac
   - Base image `ubuntu:24.04` (`sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`)
 
@@ -20,15 +25,35 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Requirements
 
-- Apple Silicon Mac
-- Apple `container` CLI installed (`container --version` works)
+| Host | Container tool |
+|---|---|
+| macOS | Docker or Podman |
+| Linux | Docker or Podman |
+| Windows | Docker Desktop with WSL2; run everything inside the WSL2 distribution |
+
+`run.sh` picks the first tool it finds: `docker`, then `podman`. Override it with `CONTAINER_ENGINE`:
+
+```bash
+CONTAINER_ENGINE=podman ./run.sh build
+```
+
+Apple `container` is currently not supported; see [docs/apple-container.md](docs/apple-container.md).
+
+### Windows
+
+1. Install WSL2 with a Linux distribution such as Ubuntu, and Docker Desktop.
+2. In Docker Desktop, turn on Settings > Resources > WSL integration for that distribution.
+3. Open the WSL2 terminal and clone this repo in the Linux file system (such as `~/edk2-container`), not under `/mnt/c`, where builds are much slower.
+4. Continue with the quick start below.
+
+The default 8 GB may be more than WSL2 has; lower it with `MEM=6g` if needed.
 
 ## Layout
 
 ```
 edk2-container/
 ├── Containerfile          # Image definition
-├── run.sh                 # Entry point on the Mac
+├── run.sh                 # Entry point on the host
 ├── LICENSE                # MIT
 ├── scripts/
 │   └── edk2-build.sh      # edk2-build command inside the container
@@ -41,7 +66,6 @@ edk2-container/
 ## Quick start
 
 ```bash
-container system start
 ./run.sh build          # Build the edk2-dev image
 ./run.sh make all       # First run clones EDK2 and builds BaseTools, then builds X64 and AARCH64
 ```
@@ -51,20 +75,20 @@ Output:
 | Arch | File |
 |---|---|
 | X64 | `work/edk2/Build/OvmfX64/DEBUG_GCC/FV/OVMF.fd` |
-| AARCH64 | `work/edk2/Build/ArmVirtQemu-AARCH64/DEBUG_GCC/FV/QEMU_EFI.fd` |
+| AARCH64 | `work/edk2/Build/ArmVirtQemu-AArch64/DEBUG_GCC/FV/QEMU_EFI.fd` |
 
 ## run.sh commands
 
 | Command | Description |
 |---|---|
-| `./run.sh build` | Start the container service and build the `edk2-dev` image. Re-run after changing `Containerfile` or `scripts/` |
+| `./run.sh build` | Build the `edk2-dev` image. Re-run after changing `Containerfile` or `scripts/` |
 | `./run.sh make [x64\|aarch64\|all] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `all DEBUG` |
 | `./run.sh test` | Run the environment validation tests; exits non-zero if anything FAILs |
 | `./run.sh shell` | Open a bash shell in a container; the container is removed on `exit` |
 
-Containers run with `--rm`: only `/work` (= `work/` on the Mac) persists; any other changes inside the container are lost on exit.
+Containers run with `--rm`: only `/work` (= `work/` on the host) persists; any other changes inside the container are lost on exit.
 
-Resources can be adjusted with environment variables (default 4 CPUs / 8 GB):
+Resources can be adjusted with environment variables (default 8 GB and 4 CPUs, or fewer if Docker/Podman has fewer):
 
 ```bash
 CPUS=8 MEM=12g ./run.sh make all
@@ -80,7 +104,7 @@ build -a X64     -t GCC -p MdeModulePkg/MdeModulePkg.dsc
 build -a AARCH64 -t GCC -p MdeModulePkg/MdeModulePkg.dsc
 ```
 
-The image sets `GCC_BIN=x86_64-linux-gnu-` (only in `Containerfile`), so X64 builds need no extra export.
+The image sets `GCC_BIN=x86_64-linux-gnu-` and `GCC_AARCH64_PREFIX=aarch64-linux-gnu-` (only in `Containerfile`), so neither architecture needs an extra export.
 
 ## Environment validation tests
 
@@ -93,13 +117,14 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 
 | Section | Checks | Why it matters |
 |---|---|---|
-| 1. Tools | gcc, x86_64 cross gcc, nasm, iasl, python3, git, make, QEMU | Prerequisites for building and boot testing |
-| 2. X64 toolchain | `GCC_BIN`, cross gcc target, accepts `-m64 -mno-red-zone` | Regression test: keeps the `-m64` error from coming back |
+| 1. Tools | gcc, x86_64 gcc, aarch64 gcc, nasm, iasl, python3, git, make, QEMU | Prerequisites for building and boot testing |
+| 2. X64 toolchain | `GCC_BIN`, gcc target, accepts `-m64 -mno-red-zone` | Regression test: keeps the `-m64` error from coming back |
+| 2b. AARCH64 toolchain | `GCC_AARCH64_PREFIX`, gcc target | x86_64 hosts need the cross compiler |
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Output | `OVMF.fd` and `QEMU_EFI.fd` exist and are non-empty | The deliverables |
 | 5. Boot | X64 / AARCH64 boot the built `Shell.efi` from a virtual FAT disk in QEMU, run `startup.nsh` to print a marker, then shut down | Building is not booting. Newer EDK2 no longer autoboots the built-in Shell (commit `896907b53b`), so it is booted from disk |
 
-Tunable variables (set on the Mac; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
+Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
 ## Testing with QEMU
 
@@ -118,9 +143,9 @@ qemu-system-x86_64 -nographic -m 512 -net none \
   -drive if=none,id=esp,format=raw,file=fat:rw:/tmp/esp -device virtio-blk-pci,drive=esp
 
 # AARCH64
-mkdir -p /tmp/esp-aa64/EFI/BOOT && cp $B/ArmVirtQemu-AARCH64/DEBUG_GCC/AARCH64/Shell.efi /tmp/esp-aa64/EFI/BOOT/BOOTAA64.EFI
+mkdir -p /tmp/esp-aa64/EFI/BOOT && cp $B/ArmVirtQemu-AArch64/DEBUG_GCC/AARCH64/Shell.efi /tmp/esp-aa64/EFI/BOOT/BOOTAA64.EFI
 qemu-system-aarch64 -nographic -M virt -cpu cortex-a57 -m 1024 -net none \
-  -bios $B/ArmVirtQemu-AARCH64/DEBUG_GCC/FV/QEMU_EFI.fd \
+  -bios $B/ArmVirtQemu-AArch64/DEBUG_GCC/FV/QEMU_EFI.fd \
   -drive if=none,id=esp,format=raw,file=fat:rw:/tmp/esp-aa64 -device virtio-blk-pci,drive=esp
 ```
 
@@ -131,7 +156,7 @@ Press `Ctrl-A` then `X` to quit QEMU. For RELEASE builds, replace `DEBUG_GCC` wi
 
 ## edk2-build environment variables
 
-Set them on the Mac (`run.sh` forwards them with `--env`) or inside `./run.sh shell`:
+Set them on the host (`run.sh` forwards them with `--env`) or inside `./run.sh shell`:
 
 | Variable | Default | Description |
 |---|---|---|
@@ -141,7 +166,7 @@ Set them on the Mac (`run.sh` forwards them with `--env`) or inside `./run.sh sh
 | `JOBS` | `nproc` | Parallel build jobs |
 
 ```bash
-EDK2_REF=edk2-stable202605 ./run.sh make all   # On the Mac
+EDK2_REF=edk2-stable202605 ./run.sh make all   # On the host
 TOOLCHAIN=GCC5 edk2-build all                  # Inside the container (only for older EDK2 that still has GCC5)
 ```
 
@@ -153,9 +178,10 @@ To switch EDK2 versions: delete `work/edk2` and re-run, or run `git checkout` + 
 |---|---|
 | `source edksetup.sh` prints Usage and exits | Script arguments were passed to `edksetup.sh`; `edk2-build` clears them with `set --` before sourcing |
 | `Tool chain [GCC5] is not defined` | Newer EDK2 renamed it to `GCC` (the current default) |
-| X64 fails with `gcc: unrecognized command-line option '-m64'` | The native arm64 gcc was used; check that `echo $GCC_BIN` prints `x86_64-linux-gnu-`, and re-run `./run.sh build` if needed |
+| X64 fails with `gcc: unrecognized command-line option '-m64'` | An arm64 gcc was used; check that `echo $GCC_BIN` prints `x86_64-linux-gnu-`, and re-run `./run.sh build` if needed |
 | Changes to `scripts/edk2-build.sh` have no effect | The script is copied in at image build time; re-run `./run.sh build` |
 | `zsh: permission denied: ./run.sh` | Execute permission was lost; run `chmod +x run.sh scripts/edk2-build.sh` |
+| `permission denied` connecting to the Docker socket (Linux) | Your user cannot access Docker; see Docker's "Linux post-installation steps" |
 | Permission or filename errors during clone/build in the mounted folder | The macOS file system is case-insensitive and shared via a mount; consider keeping the source inside the container |
 
 ## License

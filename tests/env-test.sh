@@ -17,17 +17,17 @@ bad()  { echo "FAIL  $1"; echo "      為什麼重要：$2"; [ -n "${3:-}" ] && 
 skip() { echo "SKIP  $1（$2）"; SKIP=$((SKIP+1)); }
 
 X64_FD=$EDK2_DIR/Build/OvmfX64/${BUILD_TYPE}_${TOOLCHAIN}/FV/OVMF.fd
-AA64_FD=$EDK2_DIR/Build/ArmVirtQemu-AARCH64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd
+AA64_FD=$EDK2_DIR/Build/ArmVirtQemu-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd
 
 echo "== 1. 映像內的工具 =="
-for t in gcc x86_64-linux-gnu-gcc nasm iasl python3 git make qemu-system-x86_64 qemu-system-aarch64; do
+for t in gcc x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc nasm iasl python3 git make qemu-system-x86_64 qemu-system-aarch64; do
   if command -v "$t" >/dev/null; then ok "工具存在：$t"
   else bad "工具存在：$t" "EDK2 build 或 QEMU 測試需要它；缺少代表 Containerfile 套件清單被改壞或映像沒重建"; fi
 done
 
-echo "== 2. X64 cross toolchain =="
+echo "== 2. X64 toolchain =="
 if [ "${GCC_BIN:-}" = "x86_64-linux-gnu-" ]; then ok "GCC_BIN=x86_64-linux-gnu-"
-else bad "GCC_BIN=x86_64-linux-gnu-" "EDK2 的 GCC_X64_PREFIX = ENV(GCC_BIN)；沒設會用 arm64 原生 gcc 編 X64" "目前值：[${GCC_BIN:-}]"; fi
+else bad "GCC_BIN=x86_64-linux-gnu-" "EDK2 的 GCC_X64_PREFIX = ENV(GCC_BIN)；沒設會用主機原生 gcc；在 arm64 主機上會編不出 X64" "目前值：[${GCC_BIN:-}]"; fi
 
 m=$(${GCC_BIN:-}gcc -dumpmachine 2>/dev/null || true)
 case "$m" in x86_64*) ok "\${GCC_BIN}gcc 目標為 x86_64（$m）" ;;
@@ -38,9 +38,13 @@ if echo 'int f(void){return 0;}' | ${GCC_BIN:-}gcc -m64 -mno-red-zone -maccumula
   ok "X64 編譯器接受 -m64 -mno-red-zone -maccumulate-outgoing-args"
 else bad "X64 編譯器接受 EDK2 的 x86 旗標" "EDK2 X64 build 一定會帶這些旗標；失敗就是 2026-11-22 的 -m64 錯誤又回來了" "$(head -3 "$LOG_DIR/x64-flags.log")"; fi
 
-m=$(gcc -dumpmachine 2>/dev/null || true)
-case "$m" in aarch64*) ok "原生 gcc 目標為 aarch64（$m）" ;;
-  *) bad "原生 gcc 目標為 aarch64" "AARCH64 build 依賴 GCC_AARCH64_PREFIX 未設、直接用原生 gcc" "dumpmachine=[$m]" ;; esac
+echo "== 2b. AARCH64 toolchain =="
+if [ "${GCC_AARCH64_PREFIX:-}" = "aarch64-linux-gnu-" ]; then ok "GCC_AARCH64_PREFIX=aarch64-linux-gnu-"
+else bad "GCC_AARCH64_PREFIX=aarch64-linux-gnu-" "沒設會用主機原生 gcc；在 x86 主機上會編不出 AARCH64" "目前值：[${GCC_AARCH64_PREFIX:-}]"; fi
+
+m=$(${GCC_AARCH64_PREFIX:-}gcc -dumpmachine 2>/dev/null || true)
+case "$m" in aarch64*) ok "\${GCC_AARCH64_PREFIX}gcc 目標為 aarch64（$m）" ;;
+  *) bad "\${GCC_AARCH64_PREFIX}gcc 目標為 aarch64" "AARCH64 韌體必須用 aarch64 目標的編譯器" "dumpmachine=[$m]" ;; esac
 
 echo "== 3. EDK2 workspace =="
 if [ ! -d "$EDK2_DIR/.git" ]; then
@@ -96,7 +100,7 @@ boot() { # $1=名稱 $2=韌體 $3=Shell.efi $4=預設開機檔名 $5...=qemu 指
   else bad "$name 開機到 UEFI Shell" "能編譯不代表能開機；這是韌體真正可用的最低證明" "${QEMU_TIMEOUT}s 內沒看到 $MARKER（rc=$rc），見 ${log}"; fi
 }
 X64_SHELL=$EDK2_DIR/Build/OvmfX64/${BUILD_TYPE}_${TOOLCHAIN}/X64/Shell.efi
-AA64_SHELL=$EDK2_DIR/Build/ArmVirtQemu-AARCH64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi
+AA64_SHELL=$EDK2_DIR/Build/ArmVirtQemu-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi
 boot x64     "$X64_FD"  "$X64_SHELL"  BOOTX64.EFI  qemu-system-x86_64  -m 512
 boot aarch64 "$AA64_FD" "$AA64_SHELL" BOOTAA64.EFI qemu-system-aarch64 -M virt -cpu cortex-a57 -m 1024
 
