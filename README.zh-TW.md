@@ -16,9 +16,6 @@
   - Docker 29.10.2：`DEBUG`
   - Podman 4.9.3（rootless）：`RELEASE`
 - 尚未驗證：arm64 主機搭配目前的映像、macOS 上的 Docker／Podman、Windows（WSL2）
-- 2026-11-22（舊版，使用已[移除](docs/apple-container.md)的 Apple `container`）：EDK2 `edk2-stable202608`，toolchain `GCC`，`DEBUG` 與 `RELEASE` 皆通過 `./run.sh test` 21 項（含 X64、AARCH64 在 QEMU 開機到 UEFI Shell 並執行 `startup.nsh`）
-  - Apple `container` CLI 1.7.1（commit `a15b460`）、Apple Silicon Mac
-  - 基底映像 `ubuntu:24.04`（`sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`）
 
 > 備註：`Containerfile` 使用 `ubuntu:24.04` tag 而非固定 digest，重建時會取得較新的套件與安全更新，但結果可能與上述驗證時不同。
 > 若需完全可重現，可改為 `FROM docker.io/library/ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`。
@@ -36,8 +33,6 @@
 ```bash
 CONTAINER_ENGINE=podman ./run.sh build
 ```
-
-目前不支援 Apple `container`，原因與加回方式見 [docs/apple-container.md](docs/apple-container.md)。
 
 ### Windows
 

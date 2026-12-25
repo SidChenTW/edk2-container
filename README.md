@@ -16,9 +16,6 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
   - Docker 29.10.2: `DEBUG`
   - Podman 4.9.3 (rootless): `RELEASE`
 - Not verified yet: arm64 hosts with the current image, Docker/Podman on macOS, and Windows (WSL2)
-- 2026-11-22 (earlier version, with Apple `container`, since [removed](docs/apple-container.md)): EDK2 `edk2-stable202608`, toolchain `GCC`; both `DEBUG` and `RELEASE` pass all 21 checks of `./run.sh test` (including X64 and AARCH64 booting to the UEFI Shell in QEMU and running `startup.nsh`)
-  - Apple `container` CLI 1.7.1 (commit `a15b460`), Apple Silicon Mac
-  - Base image `ubuntu:24.04` (`sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`)
 
 > Note: `Containerfile` uses the `ubuntu:24.04` tag rather than a fixed digest, so rebuilds pick up newer packages and security updates, but results may differ from the verification above.
 > For fully reproducible builds, change it to `FROM docker.io/library/ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`.
@@ -36,8 +33,6 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 ```bash
 CONTAINER_ENGINE=podman ./run.sh build
 ```
-
-Apple `container` is currently not supported; see [docs/apple-container.md](docs/apple-container.md).
 
 ### Windows
 
