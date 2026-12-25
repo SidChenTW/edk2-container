@@ -4,7 +4,7 @@
 
 A development environment for building [EDK2](https://github.com/tianocore/edk2) UEFI firmware in a container on macOS, Linux and Windows (WSL2).
 
-- Image: Ubuntu 24.04 (native on both arm64 and x86_64 hosts)
+- Image: Ubuntu 26.04 LTS (native on both arm64 and x86_64 hosts)
 - AARCH64: builds `ArmVirtPkg/ArmVirtQemu.dsc` with `aarch64-linux-gnu-gcc`
 - X64: builds `OvmfPkg/OvmfPkgX64.dsc` with `x86_64-linux-gnu-gcc`
 - Whichever of the two does not match the host is installed as a cross compiler
@@ -12,13 +12,16 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-- 2026-12-25: EDK2 `edk2-stable202608`, toolchain `GCC`, x86_64 Linux host; all 23 checks of `./run.sh test` pass, including both QEMU boots
-  - Docker 29.10.2: `DEBUG`
-  - Podman 4.9.3 (rootless): `RELEASE`
-- Not verified yet: arm64 hosts with the current image, Docker/Podman on macOS, and Windows (WSL2)
+CI runs `./run.sh test` (23 checks, including booting both architectures in QEMU) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
-> Note: `Containerfile` uses the `ubuntu:24.04` tag rather than a fixed digest, so rebuilds pick up newer packages and security updates, but results may differ from the verification above.
-> For fully reproducible builds, change it to `FROM docker.io/library/ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`.
+| Linux host | Docker | Podman |
+|---|---|---|
+| x86_64 | `DEBUG` | `RELEASE` |
+| arm64 | `DEBUG` | `RELEASE` |
+
+Not verified yet: Docker/Podman on macOS, and Windows (WSL2).
+
+> Note: `Containerfile` pins the base image by digest, and Dependabot proposes updates monthly in pull requests that CI checks. Packages installed with `apt-get` are not pinned, so a rebuilt image can still contain newer package versions.
 
 ## Requirements
 
@@ -177,6 +180,7 @@ To switch EDK2 versions: delete `work/edk2` and re-run, or run `git checkout` + 
 | Changes to `scripts/edk2-build.sh` have no effect | The script is copied in at image build time; re-run `./run.sh build` |
 | `zsh: permission denied: ./run.sh` | Execute permission was lost; run `chmod +x run.sh scripts/edk2-build.sh` |
 | `permission denied` connecting to the Docker socket (Linux) | Your user cannot access Docker; see Docker's "Linux post-installation steps" |
+| After changing the base image: `No rule to make target '/usr/lib/gcc/.../include/stddef.h'` | Leftovers from the old compiler. Run `./run.sh shell`, then `make -C /work/edk2/BaseTools clean && rm -rf /work/edk2/Build` |
 | Permission or filename errors during clone/build in the mounted folder | The macOS file system is case-insensitive and shared via a mount; consider keeping the source inside the container |
 
 ## License

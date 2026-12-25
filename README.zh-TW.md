@@ -4,7 +4,7 @@
 
 在 macOS、Linux 與 Windows（WSL2）上用容器建置 [EDK2](https://github.com/tianocore/edk2) UEFI 韌體的開發環境。
 
-- 映像：Ubuntu 24.04（arm64 與 x86_64 主機皆為原生）
+- 映像：Ubuntu 26.04 LTS（arm64 與 x86_64 主機皆為原生）
 - AARCH64：用 `aarch64-linux-gnu-gcc` 編 `ArmVirtPkg/ArmVirtQemu.dsc`
 - X64：用 `x86_64-linux-gnu-gcc` 編 `OvmfPkg/OvmfPkgX64.dsc`
 - 兩者中與主機架構不同的那個，會以 cross compiler 安裝
@@ -12,13 +12,16 @@
 
 ## 已驗證環境
 
-- 2026-12-25：EDK2 `edk2-stable202608`，toolchain `GCC`，x86_64 Linux 主機，`./run.sh test` 23 項全部通過（含兩種架構的 QEMU 開機）
-  - Docker 29.10.2：`DEBUG`
-  - Podman 4.9.3（rootless）：`RELEASE`
-- 尚未驗證：arm64 主機搭配目前的映像、macOS 上的 Docker／Podman、Windows（WSL2）
+每個 PR 都會由 CI 執行 `./run.sh test`（23 項，含兩種架構的 QEMU 開機），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
-> 備註：`Containerfile` 使用 `ubuntu:24.04` tag 而非固定 digest，重建時會取得較新的套件與安全更新，但結果可能與上述驗證時不同。
-> 若需完全可重現，可改為 `FROM docker.io/library/ubuntu:24.04@sha256:9c7f200c07e3d4a03e7249d2c16bf66a51120fb876aa2242cf31451412543289`。
+| Linux 主機 | Docker | Podman |
+|---|---|---|
+| x86_64 | `DEBUG` | `RELEASE` |
+| arm64 | `DEBUG` | `RELEASE` |
+
+尚未驗證：macOS 上的 Docker／Podman、Windows（WSL2）。
+
+> 備註：`Containerfile` 以 digest 固定基礎映像，Dependabot 每月會開 PR 提議更新，並由 CI 驗證。用 `apt-get` 安裝的套件沒有固定版本，重建映像時仍可能取得較新的版本。
 
 ## 需求
 
@@ -177,6 +180,7 @@ TOOLCHAIN=GCC5 edk2-build all                  # 容器內（僅適用仍有 GCC
 | 改了 `scripts/edk2-build.sh` 沒生效 | 腳本是在建映像時複製進去的，要重跑 `./run.sh build` |
 | `zsh: permission denied: ./run.sh` | 執行權限遺失，執行 `chmod +x run.sh scripts/edk2-build.sh` |
 | 連不上 Docker socket，出現 `permission denied`（Linux） | 目前使用者沒有 Docker 權限，請參考 Docker 的「Linux post-installation steps」 |
+| 換過基礎映像後出現 `No rule to make target '/usr/lib/gcc/.../include/stddef.h'` | 舊編譯器留下的檔案。執行 `./run.sh shell`，再執行 `make -C /work/edk2/BaseTools clean && rm -rf /work/edk2/Build` |
 | clone / build 在掛載目錄出現權限或檔名錯誤 | macOS 檔案系統不分大小寫且透過共享掛載，可改把原始碼放在容器內部 |
 
 ## 授權
