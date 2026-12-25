@@ -18,6 +18,7 @@ skip() { echo "SKIP  $1（$2）"; SKIP=$((SKIP+1)); }
 
 X64_FD=$EDK2_DIR/Build/OvmfX64/${BUILD_TYPE}_${TOOLCHAIN}/FV/OVMF.fd
 AA64_FD=$EDK2_DIR/Build/ArmVirtQemu-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd
+FFA_DIR=/work/ffa/$BUILD_TYPE
 
 echo "== 1. 映像內的工具 =="
 for t in gcc x86_64-linux-gnu-gcc aarch64-linux-gnu-gcc nasm iasl python3 git make qemu-system-x86_64 qemu-system-aarch64; do
@@ -81,6 +82,8 @@ echo "== 5. QEMU 開機到 UEFI Shell =="
 # 所以這裡用 QEMU 虛擬 FAT 磁碟，把 build 出來的 Shell.efi 放成可移除媒體的預設開機檔，
 # 再由 startup.nsh 印出標記並關機。看到標記 = 韌體開機成功 + Shell 能執行腳本。
 MARKER=EDK2_ENV_TEST_SHELL_OK
+SHELL_CMD="echo $MARKER"   # startup.nsh 執行的指令，輸出要含 MARKER 才算通過
+ESP_FILE=                  # 額外放進磁碟的檔案
 boot() { # $1=名稱 $2=韌體 $3=Shell.efi $4=預設開機檔名 $5...=qemu 指令
   local name=$1 fd=$2 shell=$3 bootname=$4; shift 4
   if [ "${SKIP_QEMU:-0}" = 1 ]; then skip "$name 開機" "SKIP_QEMU=1"; return; fi
@@ -89,7 +92,8 @@ boot() { # $1=名稱 $2=韌體 $3=Shell.efi $4=預設開機檔名 $5...=qemu 指
   local esp="$LOG_DIR/esp-$name" log="$LOG_DIR/qemu-$name.log"
   rm -rf "$esp"; mkdir -p "$esp/EFI/BOOT"
   cp "$shell" "$esp/EFI/BOOT/$bootname"
-  printf 'echo %s\r\nreset -s\r\n' "$MARKER" > "$esp/startup.nsh"
+  if [ -n "$ESP_FILE" ]; then cp "$ESP_FILE" "$esp/"; fi
+  printf '%s\r\nreset -s\r\n' "$SHELL_CMD" > "$esp/startup.nsh"
   timeout "$QEMU_TIMEOUT" "$@" -bios "$fd" -nographic -net none \
     -drive if=none,id=esp,format=raw,file=fat:rw:"$esp" -device virtio-blk-pci,drive=esp \
     </dev/null >"$log" 2>&1
@@ -103,6 +107,15 @@ X64_SHELL=$EDK2_DIR/Build/OvmfX64/${BUILD_TYPE}_${TOOLCHAIN}/X64/Shell.efi
 AA64_SHELL=$EDK2_DIR/Build/ArmVirtQemu-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi
 boot x64     "$X64_FD"  "$X64_SHELL"  BOOTX64.EFI  qemu-system-x86_64  -m 512
 boot aarch64 "$AA64_FD" "$AA64_SHELL" BOOTAA64.EFI qemu-system-aarch64 -M virt -cpu cortex-a57 -m 1024
+
+echo "== 6. FF-A（選用，./run.sh make aarch64-ffa）=="
+# 為什麼重要：FF-A 需要 TF-A、Secure Partition、manifest 與 EDK2 全部接對才會通。
+# FfaTest.efi 只在查到版本、用 UUID 找到 partition、且收到它處理過的回應時才印出 FFA_TEST_PASS。
+if [ -s "$FFA_DIR/QEMU_FFA.fd" ]; then
+  MARKER=FFA_TEST_PASS SHELL_CMD=fs0:FfaTest.efi ESP_FILE=$FFA_DIR/FfaTest.efi \
+    boot aarch64-ffa "$FFA_DIR/QEMU_FFA.fd" "$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi" \
+    BOOTAA64.EFI qemu-system-aarch64 -M virt,secure=on -cpu cortex-a57 -m 1024
+else skip "FF-A 開機與通訊" "還沒編譯 $BUILD_TYPE 版"; fi
 
 echo
 echo "結果：PASS $PASS / FAIL $FAIL / SKIP $SKIP（log：$LOG_DIR）"

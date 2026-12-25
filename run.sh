@@ -2,7 +2,7 @@
 # 主機端入口（Mac、Linux、Windows 的 WSL2）。用法:
 #   ./run.sh build              建立映像
 #   ./run.sh shell              進入互動 shell
-#   ./run.sh make [x64|aarch64|all] [DEBUG|RELEASE]
+#   ./run.sh make [x64|aarch64|aarch64-ffa|all] [DEBUG|RELEASE]
 #   ./run.sh test               環境驗證測試
 # 容器工具自動偵測，可用 CONTAINER_ENGINE=docker|podman 指定
 set -euo pipefail
