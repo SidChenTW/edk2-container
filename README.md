@@ -4,7 +4,7 @@
 
 A development environment for building [EDK2](https://github.com/tianocore/edk2) UEFI firmware in a container on macOS, Linux and Windows (WSL2).
 
-- Image: Ubuntu 24.04 (native on both arm64 and x86_64 hosts)
+- Image: Ubuntu 26.04 LTS (native on both arm64 and x86_64 hosts)
 - AARCH64: builds `ArmVirtPkg/ArmVirtQemu.dsc` with `aarch64-linux-gnu-gcc`
 - X64: builds `OvmfPkg/OvmfPkgX64.dsc` with `x86_64-linux-gnu-gcc`
 - Whichever of the two does not match the host is installed as a cross compiler
@@ -180,6 +180,7 @@ To switch EDK2 versions: delete `work/edk2` and re-run, or run `git checkout` + 
 | Changes to `scripts/edk2-build.sh` have no effect | The script is copied in at image build time; re-run `./run.sh build` |
 | `zsh: permission denied: ./run.sh` | Execute permission was lost; run `chmod +x run.sh scripts/edk2-build.sh` |
 | `permission denied` connecting to the Docker socket (Linux) | Your user cannot access Docker; see Docker's "Linux post-installation steps" |
+| After changing the base image: `No rule to make target '/usr/lib/gcc/.../include/stddef.h'` | Leftovers from the old compiler. Run `./run.sh shell`, then `make -C /work/edk2/BaseTools clean && rm -rf /work/edk2/Build` |
 | Permission or filename errors during clone/build in the mounted folder | The macOS file system is case-insensitive and shared via a mount; consider keeping the source inside the container |
 
 ## License

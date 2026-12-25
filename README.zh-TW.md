@@ -4,7 +4,7 @@
 
 在 macOS、Linux 與 Windows（WSL2）上用容器建置 [EDK2](https://github.com/tianocore/edk2) UEFI 韌體的開發環境。
 
-- 映像：Ubuntu 24.04（arm64 與 x86_64 主機皆為原生）
+- 映像：Ubuntu 26.04 LTS（arm64 與 x86_64 主機皆為原生）
 - AARCH64：用 `aarch64-linux-gnu-gcc` 編 `ArmVirtPkg/ArmVirtQemu.dsc`
 - X64：用 `x86_64-linux-gnu-gcc` 編 `OvmfPkg/OvmfPkgX64.dsc`
 - 兩者中與主機架構不同的那個，會以 cross compiler 安裝
@@ -180,6 +180,7 @@ TOOLCHAIN=GCC5 edk2-build all                  # 容器內（僅適用仍有 GCC
 | 改了 `scripts/edk2-build.sh` 沒生效 | 腳本是在建映像時複製進去的，要重跑 `./run.sh build` |
 | `zsh: permission denied: ./run.sh` | 執行權限遺失，執行 `chmod +x run.sh scripts/edk2-build.sh` |
 | 連不上 Docker socket，出現 `permission denied`（Linux） | 目前使用者沒有 Docker 權限，請參考 Docker 的「Linux post-installation steps」 |
+| 換過基礎映像後出現 `No rule to make target '/usr/lib/gcc/.../include/stddef.h'` | 舊編譯器留下的檔案。執行 `./run.sh shell`，再執行 `make -C /work/edk2/BaseTools clean && rm -rf /work/edk2/Build` |
 | clone / build 在掛載目錄出現權限或檔名錯誤 | macOS 檔案系統不分大小寫且透過共享掛載，可改把原始碼放在容器內部 |
 
 ## 授權

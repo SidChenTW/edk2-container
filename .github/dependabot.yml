@@ -1,6 +1,6 @@
 version: 2
 updates:
-  # Containerfile 的基礎映像：只更新 24.04 的 digest，不自動換 Ubuntu 版本
+  # Containerfile 的基礎映像：只更新 26.04 的 digest，不自動換 Ubuntu 版本
   - package-ecosystem: docker
     directory: /
     schedule:
