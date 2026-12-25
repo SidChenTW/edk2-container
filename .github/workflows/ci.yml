@@ -57,3 +57,48 @@ jobs:
           name: test-logs-${{ matrix.host }}-${{ matrix.engine }}
           path: work/test-logs/*.log
           if-no-files-found: ignore
+
+  windows-wsl2:
+    name: windows-2025 WSL2 / ${{ matrix.engine }} / ${{ matrix.build_type }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - engine: docker
+            package: docker.io docker-buildx
+            build_type: DEBUG
+          - engine: podman
+            package: podman
+            build_type: RELEASE
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: wsl-bash {0}
+    env:
+      CONTAINER_ENGINE: ${{ matrix.engine }}
+      BUILD_TYPE: ${{ matrix.build_type }}
+      WSLENV: CONTAINER_ENGINE:BUILD_TYPE
+    steps:
+      # 用 Windows 的 git checkout，一併驗證 .gitattributes 能避免 CRLF
+      - uses: actions/checkout@v7
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
+        with:
+          distribution: Ubuntu-26.04
+          additional-packages: ${{ matrix.package }}
+      - name: Copy repo into the Linux file system
+        run: |
+          cp -r . ~/edk2-container
+          uname -r
+          df -h / "$PWD"
+          free -g
+          if [ "$CONTAINER_ENGINE" = docker ]; then service docker start; fi
+      - name: Build image
+        run: cd ~/edk2-container && ./run.sh build
+      - name: Build X64 and AARCH64 firmware
+        run: cd ~/edk2-container && ./run.sh make all "$BUILD_TYPE"
+      - name: Test, including QEMU boot
+        run: cd ~/edk2-container && ./run.sh test
+      - name: Disk usage
+        if: always()
+        run: df -h / "$PWD"
