@@ -14,12 +14,13 @@
 
 每個 PR 都會由 CI 執行 `./run.sh test`（23 項，含兩種架構的 QEMU 開機），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
-| Linux 主機 | Docker | Podman |
+| 主機 | Docker | Podman |
 |---|---|---|
-| x86_64 | `DEBUG` | `RELEASE` |
-| arm64 | `DEBUG` | `RELEASE` |
+| Linux x86_64 | `DEBUG` | `RELEASE` |
+| Linux arm64 | `DEBUG` | `RELEASE` |
+| Windows x86_64（WSL2 Ubuntu 26.04 內的 Docker／Podman） | `DEBUG` | `RELEASE` |
 
-尚未驗證：macOS 上的 Docker／Podman、Windows（WSL2）。
+尚未驗證：macOS 上的 Docker／Podman、Windows 上的 Docker Desktop。
 
 > 備註：`Containerfile` 以 digest 固定基礎映像，Dependabot 每月會開 PR 提議更新，並由 CI 驗證。用 `apt-get` 安裝的套件沒有固定版本，重建映像時仍可能取得較新的版本。
 

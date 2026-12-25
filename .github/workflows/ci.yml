@@ -91,9 +91,6 @@ jobs:
       - name: Copy repo into the Linux file system
         run: |
           cp -r . ~/edk2-container
-          uname -r
-          df -h / "$PWD"
-          free -g
           if [ "$CONTAINER_ENGINE" = docker ]; then service docker start; fi
       - name: Build image
         run: cd ~/edk2-container && ./run.sh build
@@ -101,6 +98,3 @@ jobs:
         run: cd ~/edk2-container && ./run.sh make all "$BUILD_TYPE"
       - name: Test, including QEMU boot
         run: cd ~/edk2-container && ./run.sh test
-      - name: Disk usage
-        if: always()
-        run: df -h / "$PWD"
