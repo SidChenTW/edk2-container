@@ -65,10 +65,10 @@ jobs:
       matrix:
         include:
           - engine: docker
-            package: docker.io docker-buildx
+            packages: docker.io docker-buildx
             build_type: DEBUG
           - engine: podman
-            package: podman
+            packages: podman
             build_type: RELEASE
     runs-on: windows-2025
     timeout-minutes: 90
@@ -85,7 +85,9 @@ jobs:
       - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4 # v7.2.0
         with:
           distribution: Ubuntu-26.04
-          additional-packages: ${{ matrix.package }}
+      # 不用 setup-wsl 的 additional-packages：它不裝建議套件，podman 會缺少執行容器需要的元件
+      - name: Install ${{ matrix.engine }}
+        run: apt-get update && apt-get install -y ${{ matrix.packages }}
       - name: Copy repo into the Linux file system
         run: |
           cp -r . ~/edk2-container
