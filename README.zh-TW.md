@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（18 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（20 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -120,7 +120,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 3. Workspace | EDK2 版本 = 固定的 `EDK2_REF`、`tools_def` 有定義 `TOOLCHAIN`、`edk2-build` 參數不干擾 `edksetup.sh` | 可重現性；回歸測試 GCC5 改名與 Usage 問題 |
 | 4. 參數 | 目標打錯時，`edk2-build` 在下載前就報錯；會採用 `BUILD_TYPE` | 否則打錯字要等整個下載完才知道，`BUILD_TYPE=RELEASE` 也會默默編成 DEBUG |
 | 5. 產物 | `QEMU_FFA.fd` 存在且非空 | 交付物 |
-| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message | 能編譯不代表能開機；TF-A、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
+| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message | 能編譯不代表能開機；TF-A、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -133,21 +133,35 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | EL3 | TF-A，內含 SPMD 與 SPMC（FF-A 的實作） | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`，未修改 |
 | S-EL1 | 測試用 Secure Partition（ID `0x8001`），把訊息的 x3 反相後送回 | `ffa/sp/` |
 | 非安全世界 | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`，由 TF-A 載入 | `work/edk2`，未修改 |
-| UEFI 應用程式 | `FfaTest.efi` | `ffa/FfaTestPkg/` |
+| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver） | `ffa/FfaTestPkg/` |
 
 用 QEMU 開機到 UEFI Shell：
 
 ```bash
 ./run.sh qemu                  # RELEASE 版：./run.sh qemu aarch64-ffa RELEASE
-# Shell 內執行 fs0:FfaTest.efi，最後應印出 FFA_TEST_PASS
+# Shell 內執行：
+#   fs0:FfaTest.efi               最後應印出 FFA_TEST_PASS
+#   fs0:FfaLibTest.efi            最後應印出 FFA_LIB_TEST_PASS
+#   load fs0:FfaLibTestDxe.efi    最後應印出 FFA_LIB_TEST_PASS
 ```
 
 `Ctrl-A` 再按 `X` 離開 QEMU。主機上的 `work/esp/` 就是 Shell 內的 `fs0:`，開機前把自己的 `.efi` 檔放進去即可執行。
+
+### 在自己的程式使用 ArmFfaLib
+
+UEFI 應用程式與 DXE driver 都可以使用 EDK2 的 `ArmFfaLib`。它需要的設定在 `ffa/FfaTestPkg/FfaTestPkg.dsc`，這個檔案引用 `ArmVirtQemuKernel.dsc` 再加上設定，不修改 EDK2。
+
+1. 把模組放進 `ffa/FfaTestPkg/`，可參考 `FfaLibTest.inf`（應用程式）或 `FfaLibTestDxe.inf`（DXE driver），並改用新的 `FILE_GUID`。
+2. 在 `FfaTestPkg.dsc` 的 `[Components]` 加上它的 `.inf`。
+3. 執行 `./run.sh build && ./run.sh make`。輸出在 `work/edk2/Build/ArmVirtQemuKernel-AArch64/DEBUG_GCC/AARCH64/`，把 `.efi` 複製到 `work/esp/` 後用 `./run.sh qemu` 開機執行；DXE driver 在 Shell 用 `load` 載入。
+
+RX/TX buffer 每個系統只能登記一組，已由 `ArmFfaLib` 使用。需要 buffer 的呼叫請透過 `ArmFfaLib`，自己發 `FFA_RXTX_MAP` 會失敗。
 
 限制：
 
 - TF-A 的 EL3 SPMC 只支援一個 S-EL1 Secure Partition。要同時跑多個，需改用 S-EL2 的 SPMC（例如 Hafnium），這裡沒有包含。
 - 測試涵蓋版本查詢、partition 查詢與 direct message；記憶體分享（`FFA_MEM_SHARE` 等）與 notification 沒有測試。
+- 自己的 DXE driver 由 Shell 載入，不會放進韌體；要在開機過程中自動執行，需另外提供 FDF，這裡沒有包含。
 
 ## edk2-build 環境變數
 

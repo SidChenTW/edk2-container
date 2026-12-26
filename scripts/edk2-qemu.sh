@@ -13,7 +13,7 @@ FFA_DIR=/work/ffa/$BUILD_TYPE
 FD=$FFA_DIR/QEMU_FFA.fd
 SHELL_EFI=$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi
 
-for f in "$FD" "$FFA_DIR/FfaTest.efi" "$SHELL_EFI"; do
+for f in "$FD" "$FFA_DIR"/Ffa{Test,LibTest,LibTestDxe}.efi "$SHELL_EFI"; do
   if [ ! -s "$f" ]; then echo "錯誤：找不到 $f，請先執行 ./run.sh make aarch64-ffa $BUILD_TYPE" >&2; exit 1; fi
 done
 
@@ -21,6 +21,6 @@ done
 # 所以用 QEMU 虛擬 FAT 磁碟，把 build 出來的 Shell.efi 放成可移除媒體的預設開機檔
 mkdir -p "$ESP_DIR/EFI/BOOT"
 cp "$SHELL_EFI" "$ESP_DIR/EFI/BOOT/BOOTAA64.EFI"
-cp "$FFA_DIR/FfaTest.efi" "$ESP_DIR/"
+cp "$FFA_DIR"/Ffa{Test,LibTest,LibTestDxe}.efi "$ESP_DIR/"
 exec qemu-system-aarch64 -M virt,secure=on -cpu cortex-a57 -m 1024 -bios "$FD" -nographic -net none \
   -drive if=none,id=esp,format=raw,file=fat:rw:"$ESP_DIR" -device virtio-blk-pci,drive=esp

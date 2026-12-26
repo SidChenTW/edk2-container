@@ -17,10 +17,14 @@
 
 [Packages]
   MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
 
 [LibraryClasses]
   ArmSmcLib
   BaseMemoryLib
-  MemoryAllocationLib
+  PcdLib
   UefiApplicationEntryPoint
   UefiLib
+
+[Pcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFfaExitBootEventRegistered

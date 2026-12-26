@@ -1,0 +1,29 @@
+## @file
+#  用 ArmFfaLib 驗證 FF-A 的 DXE driver，與 FfaLibTest.inf 共用原始碼。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaLibTestDxe
+  FILE_GUID                      = 2a8d53af-5c48-4f38-8fc5-b88a8e0a9696
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FfaLibTestEntry
+
+[Sources]
+  FfaLibTest.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  ArmFfaLib
+  BaseMemoryLib
+  UefiDriverEntryPoint
+  UefiLib
+
+[Depex]
+  TRUE

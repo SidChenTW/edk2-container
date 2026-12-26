@@ -74,9 +74,11 @@ if [ -s "$FD" ]; then ok "存在且非空：$FD"
 else bad "存在：$FD" "這是交付的韌體映像；不存在代表 build 失敗或還沒編" "先執行 ./run.sh make aarch64-ffa $BUILD_TYPE"; fi
 
 echo "== 6. QEMU 開機並執行 FF-A 測試 =="
-# 用 ./run.sh qemu 相同的 edk2-qemu 開機，由 startup.nsh 執行 FfaTest.efi 並關機，所以也驗證了該指令。
+# 用 ./run.sh qemu 相同的 edk2-qemu 開機，由 startup.nsh 執行測試程式並關機，所以也驗證了該指令。
 # 為什麼重要：FF-A 需要 TF-A、Secure Partition、manifest 與 EDK2 全部接對才會通。
-# FfaTest.efi 只在查到版本、用 UUID 找到 partition、且收到它處理過的回應時才印出 FFA_TEST_PASS。
+# 測試程式只在查到版本、用 UUID 找到 partition、且收到它處理過的回應時才印出 PASS 標記。
+# FfaTest.efi 直接發 SMC，並確認韌體已初始化 ArmFfaLib，所以必須最先執行；
+# FfaLibTest*.efi 用 ArmFfaLib，應用程式先執行並卸載，再載入 DXE driver，確認後來的模組仍能共用 buffer。
 MARKER=FFA_TEST_PASS
 SHELL_EFI=$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi
 ESP=$LOG_DIR/esp-aarch64-ffa
@@ -86,7 +88,7 @@ elif [ ! -s "$FD" ]; then skip "FF-A 開機與通訊" "韌體不存在，見上�
 elif [ ! -s "$SHELL_EFI" ]; then bad "Shell.efi 存在" "開機測試要用它當開機程式；BUILD_SHELL 可能被關掉" "$SHELL_EFI"
 else
   rm -rf "$ESP"; mkdir -p "$ESP"
-  printf 'fs0:FfaTest.efi\r\nreset -s\r\n' > "$ESP/startup.nsh"
+  printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' 'reset -s' > "$ESP/startup.nsh"
   ESP_DIR=$ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
     </dev/null >"$LOG" 2>&1
   rc=$?
@@ -94,6 +96,10 @@ else
     ok "開機到 UEFI Shell 並通過 FF-A 測試"
     [ $rc -eq 124 ] && echo "      注意：已看到標記，但 QEMU 沒有自行關機（reset -s 未生效），被 timeout 結束"
   else bad "開機到 UEFI Shell 並通過 FF-A 測試" "能編譯不代表能開機；這是韌體真正可用的最低證明" "${QEMU_TIMEOUT}s 內沒看到 $MARKER（rc=$rc），見 $LOG"; fi
+  for m in FfaLibTest:應用程式 "FfaLibTestDxe:DXE driver"; do
+    if grep -aq "${m%%:*}: FFA_LIB_TEST_PASS" "$LOG"; then ok "ArmFfaLib 可用於 ${m#*:}（${m%%:*}.efi）"
+    else bad "ArmFfaLib 可用於 ${m#*:}（${m%%:*}.efi）" "ArmFfaLib 需要平台提供 PCD 並由常駐 driver 初始化；少了任何一項，使用它的程式都不能運作" "見 $LOG"; fi
+  done
 fi
 
 echo

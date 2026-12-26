@@ -1,34 +1,34 @@
 ## @file
-#  在 EDK2 原始碼之外編譯 FfaTest.efi，只引用 EDK2 的函式庫，不修改 EDK2。
+#  aarch64-ffa 的平台：引用 EDK2 的 ArmVirtQemuKernel，加上 ArmFfaLib 需要的設定與 FF-A 測試程式。
+#  自己的模組可以加在 [Components]，和韌體一起編譯。
 #
 #  SPDX-License-Identifier: MIT
 ##
 
+# build 工具會忽略第一個 section 之前的 !include，所以需要這個 [Defines]；內容全部來自引用的檔案
 [Defines]
-  PLATFORM_NAME                  = FfaTest
-  PLATFORM_GUID                  = a4373e70-6cca-458d-bd48-94da03ca8d67
-  PLATFORM_VERSION               = 1.0
-  DSC_SPECIFICATION              = 0x00010005
-  OUTPUT_DIRECTORY               = Build/FfaTest
-  SUPPORTED_ARCHITECTURES        = AARCH64
-  BUILD_TARGETS                  = DEBUG|RELEASE
-  SKUID_IDENTIFIER               = DEFAULT
-
-!include MdePkg/MdeLibs.dsc.inc
+!include ArmVirtPkg/ArmVirtQemuKernel.dsc
 
 [LibraryClasses]
-  ArmSmcLib|MdePkg/Library/ArmSmcLib/ArmSmcLib.inf
-  BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
-  BaseMemoryLib|MdePkg/Library/BaseMemoryLib/BaseMemoryLib.inf
-  DebugLib|MdePkg/Library/BaseDebugLibNull/BaseDebugLibNull.inf
-  DevicePathLib|MdePkg/Library/UefiDevicePathLib/UefiDevicePathLib.inf
-  MemoryAllocationLib|MdePkg/Library/UefiMemoryAllocationLib/UefiMemoryAllocationLib.inf
-  PcdLib|MdePkg/Library/BasePcdLibNull/BasePcdLibNull.inf
-  PrintLib|MdePkg/Library/BasePrintLib/BasePrintLib.inf
-  UefiApplicationEntryPoint|MdePkg/Library/UefiApplicationEntryPoint/UefiApplicationEntryPoint.inf
-  UefiBootServicesTableLib|MdePkg/Library/UefiBootServicesTableLib/UefiBootServicesTableLib.inf
-  UefiLib|MdePkg/Library/UefiLib/UefiLib.inf
-  UefiRuntimeServicesTableLib|MdePkg/Library/UefiRuntimeServicesTableLib/UefiRuntimeServicesTableLib.inf
+  ArmFfaLib|MdeModulePkg/Library/ArmFfaLib/ArmFfaDxeLib.inf
+  ArmSvcLib|MdePkg/Library/ArmSvcLib/ArmSvcLib.inf
+
+[PcdsDynamicExDefault]
+  # 由 ArmFfaLib 在開機時填入，讓所有模組共用同一組 RX/TX buffer
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFfaTxBuffer|0
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFfaRxBuffer|0
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFfaExitBootEventRegistered|FALSE
 
 [Components]
+  # 讓韌體內常駐的 driver 先初始化 ArmFfaLib，有兩個作用：
+  # - 韌體用到上面的 PCD，它們才會放進韌體的 PCD 資料庫；否則從 Shell 執行的程式會找不到
+  # - ExitBootServices callback 由第一個使用者登記；若是執行完就卸載的應用程式，callback 會指向已釋放的記憶體
+  # 重複列出的模組會取代 ArmVirtQemuKernel.dsc 的設定，不必複製 EDK2 的 FDF。
+  MdeModulePkg/Universal/HiiDatabaseDxe/HiiDatabaseDxe.inf {
+    <LibraryClasses>
+      NULL|MdeModulePkg/Library/ArmFfaLib/ArmFfaDxeLib.inf
+  }
+
   FfaTestPkg/FfaTest.inf
+  FfaTestPkg/FfaLibTest.inf
+  FfaTestPkg/FfaLibTestDxe.inf
