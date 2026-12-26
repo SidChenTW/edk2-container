@@ -158,7 +158,7 @@ qemu-system-aarch64 -nographic -M virt,secure=on -cpu cortex-a57 -m 1024 -net no
 
 | 變數 | 預設 | 說明 |
 |---|---|---|
-| `EDK2_REF` | `edk2-stable202608` | 指定 tag/branch；設為空字串（`EDK2_REF=`）= 預設分支。只在第一次 clone 時生效；現有原始碼版本不同時，`edk2-build` 會警告並沿用現有版本 |
+| `EDK2_REF` | `edk2-stable202608` | 指定 tag、branch 或 commit 編號（commit 編號會下載完整歷史）；設為空字串（`EDK2_REF=`）= 預設分支。只在第一次 clone 時生效；現有原始碼版本不同時，`edk2-build` 會警告並沿用現有版本 |
 | `TOOLCHAIN` | `GCC` | 舊版 EDK2 用 `GCC5` |
 | `EDK2_DIR` | `/work/edk2` | 原始碼位置（容器內的路徑）。請放在 `/work` 底下，否則容器結束後會消失 |
 | `JOBS` | `nproc` | 平行編譯數 |
@@ -169,6 +169,20 @@ TOOLCHAIN=GCC5 edk2-build                      # 容器內（僅適用仍有 GCC
 ```
 
 要換 EDK2 版本：刪掉 `work/edk2` 後重跑（先備份自己的修改）。在 `work/edk2` 內自行 `git checkout` 再更新 submodule 的做法不可靠：從 `edk2-stable202608` 換到 `edk2-stable202605` 時，openssl 的 submodule 會更新失敗。
+
+### 取得完整的 EDK2 歷史
+
+為了縮小下載，`edk2-build` 第一次只抓指定版本，不含 git 歷史（約 2.4 GB；完整歷史約 5 GB）。需要看舊的 commit、`git blame` 或切換 branch 時，執行以下指令補抓全部：
+
+```bash
+cd work/edk2
+git remote set-branches origin '*'
+git fetch --no-recurse-submodules --unshallow --tags
+# 所有 submodule 的歷史，約需數分鐘；只需要 EDK2 本身時可略過
+git submodule foreach --recursive 'test "$(git rev-parse --is-shallow-repository)" = false || git fetch --no-recurse-submodules --unshallow --tags'
+```
+
+補抓不會改變目前的版本或你的修改。中斷後可以重跑；若第三行顯示 `--unshallow on a complete repository does not make sense`，代表 EDK2 本身已經完整，接著執行下一步即可。
 
 ## 疑難排解
 
