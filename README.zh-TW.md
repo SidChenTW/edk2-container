@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（17 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（18 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -54,12 +54,14 @@ edk2-container/
 ├── LICENSE                # MIT
 ├── ffa/                   # 測試用 Secure Partition 與 UEFI 測試程式
 ├── scripts/
-│   └── edk2-build.sh      # 容器內的 edk2-build 指令
+│   ├── edk2-build.sh      # 容器內的 edk2-build 指令
+│   └── edk2-qemu.sh       # 容器內的 edk2-qemu 指令
 ├── tests/
 │   └── env-test.sh        # 環境驗證測試（./run.sh test）
 └── work/                  # 掛載到容器 /work（不進 git）
     ├── edk2/              # EDK2 原始碼與 Build/ 輸出
     ├── tf-a-<版本>/       # TF-A 原始碼
+    ├── esp/               # ./run.sh qemu 的虛擬磁碟（UEFI 內的 fs0:）
     └── ffa/               # 韌體輸出
 ```
 
@@ -79,6 +81,7 @@ edk2-container/
 |---|---|
 | `./run.sh build` | 建立 `edk2-dev` 映像。改過 `Containerfile`、`scripts/` 或 `ffa/` 後要重跑 |
 | `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE]` | 開容器跑 `edk2-build`，跑完自動離開。預設 `aarch64-ffa DEBUG`，build 類型也可用 `BUILD_TYPE` 指定 |
+| `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE]` | 用 QEMU 啟動編好的韌體並進入 UEFI Shell。預設 `aarch64-ffa DEBUG` |
 | `./run.sh test` | 執行環境驗證測試，有任何 FAIL 時結束碼非 0 |
 | `./run.sh shell` | 開容器進入 bash，手動操作；`exit` 離開後容器自動刪除 |
 
@@ -132,20 +135,14 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 非安全世界 | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`，由 TF-A 載入 | `work/edk2`，未修改 |
 | UEFI 應用程式 | `FfaTest.efi` | `ffa/FfaTestPkg/` |
 
-手動開機（QEMU 必須加上 `secure=on`）。新版 EDK2（commit `896907b53b`）內建的 UEFI Shell 不會自動開機，所以改從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`：
+用 QEMU 開機到 UEFI Shell：
 
 ```bash
-./run.sh shell
-# 容器內：
-mkdir -p /tmp/esp-ffa/EFI/BOOT && cp /work/ffa/DEBUG/FfaTest.efi /tmp/esp-ffa/
-cp /work/edk2/Build/ArmVirtQemuKernel-AArch64/DEBUG_GCC/AARCH64/Shell.efi /tmp/esp-ffa/EFI/BOOT/BOOTAA64.EFI
-qemu-system-aarch64 -nographic -M virt,secure=on -cpu cortex-a57 -m 1024 -net none \
-  -bios /work/ffa/DEBUG/QEMU_FFA.fd \
-  -drive if=none,id=esp,format=raw,file=fat:rw:/tmp/esp-ffa -device virtio-blk-pci,drive=esp
+./run.sh qemu                  # RELEASE 版：./run.sh qemu aarch64-ffa RELEASE
 # Shell 內執行 fs0:FfaTest.efi，最後應印出 FFA_TEST_PASS
 ```
 
-`Ctrl-A` 再按 `X` 離開 QEMU。RELEASE 版把路徑中的 `DEBUG` 換成 `RELEASE`。
+`Ctrl-A` 再按 `X` 離開 QEMU。主機上的 `work/esp/` 就是 Shell 內的 `fs0:`，開機前把自己的 `.efi` 檔放進去即可執行。
 
 限制：
 

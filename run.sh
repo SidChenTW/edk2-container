@@ -3,14 +3,15 @@
 #   ./run.sh build              建立映像
 #   ./run.sh shell              進入互動 shell
 #   ./run.sh make [aarch64-ffa] [DEBUG|RELEASE]
+#   ./run.sh qemu [aarch64-ffa] [DEBUG|RELEASE]   用 QEMU 開機到 UEFI Shell
 #   ./run.sh test               環境驗證測試
 # 容器工具自動偵測，可用 CONTAINER_ENGINE=docker|podman 指定
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edk2-dev
 
-usage() { sed -n '2,7p' "$0"; exit 1; }
-case "${1:-}" in build|shell|make|test) ;; *) usage ;; esac
+usage() { sed -n '2,8p' "$0"; exit 1; }
+case "${1:-}" in build|shell|make|qemu|test) ;; *) usage ;; esac
 
 detect_engine() {
   local e
@@ -75,5 +76,6 @@ done
 case "$1" in
   shell) exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" ;;
   make)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" edk2-build "$@" ;;
+  qemu)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" edk2-qemu "$@" ;;
   test)  exec "$ENGINE" run "${RUN_OPTS[@]}" --volume "$PWD/tests:/tests$VOL_SUFFIX" "$IMAGE" bash /tests/env-test.sh ;;
 esac
