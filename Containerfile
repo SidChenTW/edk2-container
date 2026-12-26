@@ -13,6 +13,7 @@ RUN case "$(dpkg --print-architecture)" in \
       build-essential uuid-dev acpica-tools nasm \
       python3 python3-venv python-is-python3 \
       git ca-certificates \
+      device-tree-compiler libssl-dev \
       $cross \
       qemu-system-x86 qemu-system-arm \
     && rm -rf /var/lib/apt/lists/*
@@ -23,6 +24,8 @@ ENV GCC_AARCH64_PREFIX=aarch64-linux-gnu-
 
 COPY scripts/edk2-build.sh /usr/local/bin/edk2-build
 RUN chmod +x /usr/local/bin/edk2-build
+# FF-A 的測試用 Secure Partition 與 UEFI 測試程式（edk2-build aarch64-ffa）
+COPY ffa /usr/local/share/ffa
 
 WORKDIR /work
 CMD ["/bin/bash"]

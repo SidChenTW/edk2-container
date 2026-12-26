@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 用法: edk2-build [x64|aarch64|all] [DEBUG|RELEASE]
+# 用法: edk2-build [x64|aarch64|aarch64-ffa|all] [DEBUG|RELEASE]（all = x64 與 aarch64）
 set -euo pipefail
 TARGET_ARCH=${1:-all}
 BUILD_TYPE=${2:-DEBUG}
@@ -10,6 +10,13 @@ TOOLCHAIN=${TOOLCHAIN:-GCC}       # 舊版 EDK2 可設 TOOLCHAIN=GCC5
 JOBS=${JOBS:-$(nproc)}
 
 EDK2_URL=${EDK2_URL:-https://github.com/tianocore/edk2.git}   # 可改用鏡像站；測試時指向本機儲存庫
+
+# 以下只有 aarch64-ffa 會用到
+TFA_REF=v2.16.0
+TFA_URL=https://github.com/ARM-software/arm-trusted-firmware.git
+TFA_DIR=/work/tf-a-$TFA_REF     # 目錄含版本，升級 TFA_REF 時會重新下載
+FFA_SRC=/usr/local/share/ffa
+FFA_OUT=/work/ffa
 
 if [ ! -e "$EDK2_DIR/.git" ]; then
   if [ -d "$EDK2_DIR" ] && [ -n "$(ls -A "$EDK2_DIR")" ]; then
@@ -54,13 +61,45 @@ export ${TOOLCHAIN}_AARCH64_PREFIX=aarch64-linux-gnu-
 build_x64()     { build -a X64     -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p OvmfPkg/OvmfPkgX64.dsc; }
 build_aarch64() { build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p ArmVirtPkg/ArmVirtQemu.dsc; }
 
+# AARCH64 加上 FF-A：TF-A（EL3 SPMC）+ 測試用 Secure Partition + 未修改的 EDK2。
+# TF-A 會把 EDK2 載入 RAM 執行，所以用可重定位的 ArmVirtQemuKernel，不是從 flash 執行的 ArmVirtQemu
+build_aarch64_ffa() {
+  local out=$FFA_OUT/$BUILD_TYPE debug=0
+  if [ "$BUILD_TYPE" = DEBUG ]; then debug=1; fi
+
+  if [ ! -e "$TFA_DIR/.git" ]; then
+    rm -rf "$TFA_DIR.partial"
+    git -c advice.detachedHead=false clone --depth 1 --branch "$TFA_REF" "$TFA_URL" "$TFA_DIR.partial"
+    git -C "$TFA_DIR.partial" submodule update --init --depth 1 contrib/dtc   # 提供 libfdt，其他 submodule 用不到
+    mv "$TFA_DIR.partial" "$TFA_DIR"
+  fi
+
+  build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p ArmVirtPkg/ArmVirtQemuKernel.dsc
+  PACKAGES_PATH=$EDK2_DIR:$FFA_SRC \
+    build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p FfaTestPkg/FfaTestPkg.dsc
+
+  mkdir -p "$out"
+  aarch64-linux-gnu-gcc -nostdlib -static -Wl,--build-id=none -o "$out/ffa-test-sp.elf" "$FFA_SRC/sp/ffa-test-sp.S"
+  aarch64-linux-gnu-objcopy -O binary "$out/ffa-test-sp.elf" "$out/ffa-test-sp.bin"
+
+  make -C "$TFA_DIR" -j"$JOBS" CROSS_COMPILE=aarch64-linux-gnu- PLAT=qemu DEBUG="$debug" BUILD_BASE="$out/tf-a" \
+    SPD=spmd SPMD_SPM_AT_SEL2=0 SPMC_AT_EL3=1 \
+    BL32="$out/ffa-test-sp.bin" QEMU_TOS_FW_CONFIG_DTS="$FFA_SRC/sp/ffa-test-sp.dts" \
+    BL33="$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd" \
+    all fip
+  cp "$out/tf-a/qemu/${BUILD_TYPE,,}/qemu_fw.bios" "$out/QEMU_FFA.fd"
+  cp "Build/FfaTest/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/FfaTest.efi" "$out/"
+}
+
 case "$TARGET_ARCH" in
   x64)     build_x64 ;;
   aarch64) build_aarch64 ;;
+  aarch64-ffa) build_aarch64_ffa ;;
   all)     build_x64; build_aarch64 ;;
-  *) echo "未知目標: $TARGET_ARCH (x64|aarch64|all)" >&2; exit 1 ;;
+  *) echo "未知目標: $TARGET_ARCH (x64|aarch64|aarch64-ffa|all)" >&2; exit 1 ;;
 esac
 
 echo "完成。輸出："
 ls -1 Build/OvmfX64/${BUILD_TYPE}_${TOOLCHAIN}/FV/OVMF.fd 2>/dev/null || true
 ls -1 Build/ArmVirtQemu-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd 2>/dev/null || true
+ls -1 "$FFA_OUT/$BUILD_TYPE/QEMU_FFA.fd" 2>/dev/null || true

@@ -1,0 +1,26 @@
+## @file
+#  從 UEFI 驗證 FF-A：查版本、找到測試用 Secure Partition、收發 direct message。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaTest
+  FILE_GUID                      = 343980c5-525a-44c8-b024-d3309c284762
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = UefiMain
+
+[Sources]
+  FfaTest.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  ArmSmcLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiLib

@@ -53,12 +53,15 @@ edk2-container/
 ├── Containerfile          # Image definition
 ├── run.sh                 # Entry point on the host
 ├── LICENSE                # MIT
+├── ffa/                   # FF-A: test secure partition and UEFI test app
 ├── scripts/
 │   └── edk2-build.sh      # edk2-build command inside the container
 ├── tests/
 │   └── env-test.sh        # Environment validation tests (./run.sh test)
 └── work/                  # Mounted at /work in the container (not in git)
-    └── edk2/              # EDK2 source and Build/ output
+    ├── edk2/              # EDK2 source and Build/ output
+    ├── tf-a-<version>/    # TF-A source (downloaded only by aarch64-ffa)
+    └── ffa/               # aarch64-ffa output
 ```
 
 ## Quick start
@@ -79,8 +82,8 @@ Output:
 
 | Command | Description |
 |---|---|
-| `./run.sh build` | Build the `edk2-dev` image. Re-run after changing `Containerfile` or `scripts/` |
-| `./run.sh make [x64\|aarch64\|all] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `all DEBUG` |
+| `./run.sh build` | Build the `edk2-dev` image. Re-run after changing `Containerfile`, `scripts/` or `ffa/` |
+| `./run.sh make [x64\|aarch64\|aarch64-ffa\|all] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `all DEBUG`; `all` does not include `aarch64-ffa`, see [FF-A](#ff-a-aarch64) |
 | `./run.sh test` | Run the environment validation tests; exits non-zero if anything FAILs |
 | `./run.sh shell` | Open a bash shell in a container; the container is removed on `exit` |
 
@@ -121,6 +124,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Output | `OVMF.fd` and `QEMU_EFI.fd` exist and are non-empty | The deliverables |
 | 5. Boot | X64 / AARCH64 boot the built `Shell.efi` from a virtual FAT disk in QEMU, run `startup.nsh` to print a marker, then shut down | Building is not booting. Newer EDK2 no longer autoboots the built-in Shell (commit `896907b53b`), so it is booted from disk |
+| 6. FF-A | Runs `FfaTest.efi`: queries the FF-A version, finds the secure partition by UUID, and exchanges a direct message. SKIP if `aarch64-ffa` has not been built | It works only if TF-A, the secure partition, its manifest and EDK2 all fit together |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -151,6 +155,41 @@ Other `.efi` files placed in `/tmp/esp` can be run from the Shell after switchin
 Alternative (not verified): press any key at `Press any key to enter the Boot Manager Menu` and choose `EFI Internal Shell`.
 
 Press `Ctrl-A` then `X` to quit QEMU. For RELEASE builds, replace `DEBUG_GCC` with `RELEASE_GCC` in the paths.
+
+## FF-A (AARCH64)
+
+Optional. Adds [FF-A](https://developer.arm.com/documentation/den0077/latest) (Arm Firmware Framework for A-profile) to the QEMU AARCH64 environment, so UEFI can talk to a secure partition in the secure world. The EDK2 source is not modified.
+
+```bash
+./run.sh build                 # The image must be rebuilt once
+./run.sh make aarch64-ffa      # Output: work/ffa/DEBUG/QEMU_FFA.fd
+./run.sh test                  # Section 6 verifies FF-A
+```
+
+| Level | Component | Source |
+|---|---|---|
+| EL3 | TF-A with the SPMD and SPMC (the FF-A implementation) | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`, unmodified |
+| S-EL1 | Test secure partition (ID `0x8001`); inverts x3 of each message and sends it back | `ffa/sp/` |
+| Normal world | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`, loaded by TF-A | `work/edk2`, unmodified |
+| UEFI application | `FfaTest.efi` | `ffa/FfaTestPkg/` |
+
+To boot it manually (QEMU needs `secure=on`):
+
+```bash
+./run.sh shell
+# Inside the container:
+mkdir -p /tmp/esp-ffa/EFI/BOOT && cp /work/ffa/DEBUG/FfaTest.efi /tmp/esp-ffa/
+cp /work/edk2/Build/ArmVirtQemuKernel-AArch64/DEBUG_GCC/AARCH64/Shell.efi /tmp/esp-ffa/EFI/BOOT/BOOTAA64.EFI
+qemu-system-aarch64 -nographic -M virt,secure=on -cpu cortex-a57 -m 1024 -net none \
+  -bios /work/ffa/DEBUG/QEMU_FFA.fd \
+  -drive if=none,id=esp,format=raw,file=fat:rw:/tmp/esp-ffa -device virtio-blk-pci,drive=esp
+# In the Shell, run fs0:FfaTest.efi; it should end with FFA_TEST_PASS
+```
+
+Limitations:
+
+- TF-A's EL3 SPMC supports a single S-EL1 secure partition. Running several needs an SPMC at S-EL2 (such as Hafnium), which is not included here.
+- The test covers version discovery, partition discovery and direct messages; memory sharing (`FFA_MEM_SHARE` and related) and notifications are not tested.
 
 ## edk2-build environment variables
 

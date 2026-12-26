@@ -48,6 +48,8 @@ jobs:
         run: ./run.sh build
       - name: Build X64 and AARCH64 firmware
         run: ./run.sh make all "$BUILD_TYPE"
+      - name: Build AARCH64 firmware with FF-A
+        run: ./run.sh make aarch64-ffa "$BUILD_TYPE"
       - name: Test, including QEMU boot
         run: ./run.sh test
       - name: Upload test logs

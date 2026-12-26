@@ -53,12 +53,15 @@ edk2-container/
 ├── Containerfile          # 映像定義
 ├── run.sh                 # 主機端入口
 ├── LICENSE                # MIT
+├── ffa/                   # FF-A：測試用 Secure Partition 與 UEFI 測試程式
 ├── scripts/
 │   └── edk2-build.sh      # 容器內的 edk2-build 指令
 ├── tests/
 │   └── env-test.sh        # 環境驗證測試（./run.sh test）
 └── work/                  # 掛載到容器 /work（不進 git）
-    └── edk2/              # EDK2 原始碼與 Build/ 輸出
+    ├── edk2/              # EDK2 原始碼與 Build/ 輸出
+    ├── tf-a-<版本>/       # TF-A 原始碼（只有 aarch64-ffa 會下載）
+    └── ffa/               # aarch64-ffa 的輸出
 ```
 
 ## 快速開始
@@ -79,8 +82,8 @@ edk2-container/
 
 | 指令 | 說明 |
 |---|---|
-| `./run.sh build` | 建立 `edk2-dev` 映像。改過 `Containerfile` 或 `scripts/` 後要重跑 |
-| `./run.sh make [x64\|aarch64\|all] [DEBUG\|RELEASE]` | 開容器跑 `edk2-build`，跑完自動離開。預設 `all DEBUG` |
+| `./run.sh build` | 建立 `edk2-dev` 映像。改過 `Containerfile`、`scripts/` 或 `ffa/` 後要重跑 |
+| `./run.sh make [x64\|aarch64\|aarch64-ffa\|all] [DEBUG\|RELEASE]` | 開容器跑 `edk2-build`，跑完自動離開。預設 `all DEBUG`；`all` 不含 `aarch64-ffa`，見 [FF-A](#ff-aaarch64) |
 | `./run.sh test` | 執行環境驗證測試，有任何 FAIL 時結束碼非 0 |
 | `./run.sh shell` | 開容器進入 bash，手動操作；`exit` 離開後容器自動刪除 |
 
@@ -121,6 +124,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 3. Workspace | EDK2 版本 = 固定的 `EDK2_REF`、`tools_def` 有定義 `TOOLCHAIN`、`edk2-build` 參數不干擾 `edksetup.sh` | 可重現性；回歸測試 GCC5 改名與 Usage 問題 |
 | 4. 產物 | `OVMF.fd`、`QEMU_EFI.fd` 存在且非空 | 交付物 |
 | 5. 開機 | X64 / AARCH64 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `startup.nsh` 印出標記後關機 | 能編譯不代表能開機。新版 EDK2 內建 Shell 不會自動開機（commit `896907b53b`），所以改由磁碟啟動 |
+| 6. FF-A | 執行 `FfaTest.efi`：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message。沒編譯 `aarch64-ffa` 時為 SKIP | TF-A、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -151,6 +155,41 @@ qemu-system-aarch64 -nographic -M virt -cpu cortex-a57 -m 1024 -net none \
 另一種方式（未驗證）：看到 `Press any key to enter the Boot Manager Menu` 時按任意鍵，從選單選 `EFI Internal Shell`。
 
 `Ctrl-A` 再按 `X` 離開 QEMU。RELEASE 版把路徑中的 `DEBUG_GCC` 換成 `RELEASE_GCC`。
+
+## FF-A（AARCH64）
+
+選用。在 QEMU 的 AARCH64 環境加上 [FF-A](https://developer.arm.com/documentation/den0077/latest)（Arm Firmware Framework for A-profile），讓 UEFI 能與安全世界的 Secure Partition 通訊。不修改 EDK2 原始碼。
+
+```bash
+./run.sh build                 # 映像需要重建一次
+./run.sh make aarch64-ffa      # 輸出 work/ffa/DEBUG/QEMU_FFA.fd
+./run.sh test                  # 第 6 區段會驗證 FF-A
+```
+
+| 位置 | 元件 | 來源 |
+|---|---|---|
+| EL3 | TF-A，內含 SPMD 與 SPMC（FF-A 的實作） | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`，未修改 |
+| S-EL1 | 測試用 Secure Partition（ID `0x8001`），把訊息的 x3 反相後送回 | `ffa/sp/` |
+| 非安全世界 | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`，由 TF-A 載入 | `work/edk2`，未修改 |
+| UEFI 應用程式 | `FfaTest.efi` | `ffa/FfaTestPkg/` |
+
+手動開機（QEMU 必須加上 `secure=on`）：
+
+```bash
+./run.sh shell
+# 容器內：
+mkdir -p /tmp/esp-ffa/EFI/BOOT && cp /work/ffa/DEBUG/FfaTest.efi /tmp/esp-ffa/
+cp /work/edk2/Build/ArmVirtQemuKernel-AArch64/DEBUG_GCC/AARCH64/Shell.efi /tmp/esp-ffa/EFI/BOOT/BOOTAA64.EFI
+qemu-system-aarch64 -nographic -M virt,secure=on -cpu cortex-a57 -m 1024 -net none \
+  -bios /work/ffa/DEBUG/QEMU_FFA.fd \
+  -drive if=none,id=esp,format=raw,file=fat:rw:/tmp/esp-ffa -device virtio-blk-pci,drive=esp
+# Shell 內執行 fs0:FfaTest.efi，最後應印出 FFA_TEST_PASS
+```
+
+限制：
+
+- TF-A 的 EL3 SPMC 只支援一個 S-EL1 Secure Partition。要同時跑多個，需改用 S-EL2 的 SPMC（例如 Hafnium），這裡沒有包含。
+- 測試涵蓋版本查詢、partition 查詢與 direct message；記憶體分享（`FFA_MEM_SHARE` 等）與 notification 沒有測試。
 
 ## edk2-build 環境變數
 
