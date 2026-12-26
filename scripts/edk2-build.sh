@@ -30,9 +30,15 @@ if [ ! -e "$EDK2_DIR/.git" ]; then
   # 先 clone 到暫存目錄，全部完成才改名；中斷後重跑會從頭 clone，不會留下不完整的 EDK2_DIR
   partial=$EDK2_DIR.partial
   rm -rf "$partial"
-  git clone "$EDK2_URL" "$partial"
-  if [ -n "$EDK2_REF" ]; then git -C "$partial" checkout "$EDK2_REF"; fi
-  git -C "$partial" submodule update --init --recursive
+  # 只抓指定版本，不抓歷史，下載量約減半；補抓完整歷史的指令見 README
+  if [[ $EDK2_REF =~ ^[0-9a-f]{7,40}$ ]]; then
+    # commit 編號不能用 --branch 指定，所以抓完整歷史
+    git clone "$EDK2_URL" "$partial"
+    git -C "$partial" checkout "$EDK2_REF"
+  else
+    git -c advice.detachedHead=false clone --depth 1 ${EDK2_REF:+--branch "$EDK2_REF"} "$EDK2_URL" "$partial"
+  fi
+  git -C "$partial" submodule update --init --recursive --depth 1
   if [ -d "$EDK2_DIR" ]; then rmdir "$EDK2_DIR"; fi
   mv "$partial" "$EDK2_DIR"
 else
@@ -41,7 +47,7 @@ else
   if [ -n "$missing" ]; then
     echo "補抓缺少的 submodule：" $missing
     while IFS= read -r m; do
-      git -C "$EDK2_DIR" submodule update --init --recursive -- "$m" </dev/null
+      git -C "$EDK2_DIR" submodule update --init --recursive --depth 1 -- "$m" </dev/null
     done <<<"$missing"
   fi
   # 已有原始碼時不自動切換版本；使用者明確指定 EDK2_REF 但與目前不符時警告

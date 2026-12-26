@@ -158,7 +158,7 @@ Set them on the host (`run.sh` forwards them with `--env`) or inside `./run.sh s
 
 | Variable | Default | Description |
 |---|---|---|
-| `EDK2_REF` | `edk2-stable202608` | Tag/branch to use; an empty string (`EDK2_REF=`) means the default branch. Only applies on the first clone; if the existing source is at a different version, `edk2-build` prints a warning and keeps it |
+| `EDK2_REF` | `edk2-stable202608` | Tag, branch or commit hash to use (a commit hash downloads the full history); an empty string (`EDK2_REF=`) means the default branch. Only applies on the first clone; if the existing source is at a different version, `edk2-build` prints a warning and keeps it |
 | `TOOLCHAIN` | `GCC` | Use `GCC5` for older EDK2 |
 | `EDK2_DIR` | `/work/edk2` | Source location, as a path inside the container. Keep it under `/work`, or it is lost when the container exits |
 | `JOBS` | `nproc` | Parallel build jobs |
@@ -169,6 +169,20 @@ TOOLCHAIN=GCC5 edk2-build                      # Inside the container (only for 
 ```
 
 To switch EDK2 versions: delete `work/edk2` and re-run (back up your own changes first). Running `git checkout` and updating the submodules inside `work/edk2` is not reliable: going from `edk2-stable202608` to `edk2-stable202605`, the openssl submodule fails to update.
+
+### Getting the full EDK2 history
+
+To keep the download small, `edk2-build` first fetches only the selected version, without git history (about 2.4 GB; about 5 GB with full history). To see older commits, use `git blame` or switch branches, fetch everything with:
+
+```bash
+cd work/edk2
+git remote set-branches origin '*'
+git fetch --no-recurse-submodules --unshallow --tags
+# History of all submodules; takes several minutes, so skip it if you only need EDK2 itself
+git submodule foreach --recursive 'test "$(git rev-parse --is-shallow-repository)" = false || git fetch --no-recurse-submodules --unshallow --tags'
+```
+
+This does not change the checked-out version or your changes. It can be re-run if interrupted; if the third line reports `--unshallow on a complete repository does not make sense`, EDK2 itself is already complete, so continue with the next step.
 
 ## Troubleshooting
 
