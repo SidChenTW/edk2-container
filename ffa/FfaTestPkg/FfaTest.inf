@@ -22,9 +22,11 @@
 [LibraryClasses]
   ArmSmcLib
   BaseMemoryLib
+  MemoryAllocationLib
   PcdLib
   UefiApplicationEntryPoint
   UefiLib
 
 [Pcd]
-  gEfiMdeModulePkgTokenSpaceGuid.PcdFfaExitBootEventRegistered
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFfaRxBuffer
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFfaTxBuffer

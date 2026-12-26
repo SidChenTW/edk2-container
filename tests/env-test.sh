@@ -77,7 +77,8 @@ echo "== 6. QEMU 開機並執行 FF-A 測試 =="
 # 用 ./run.sh qemu 相同的 edk2-qemu 開機，由 startup.nsh 執行測試程式並關機，所以也驗證了該指令。
 # 為什麼重要：FF-A 需要 TF-A、Secure Partition、manifest 與 EDK2 全部接對才會通。
 # 測試程式只在查到版本、用 UUID 找到 partition、且收到它處理過的回應時才印出 PASS 標記。
-# FfaTest.efi 直接發 SMC，並確認韌體已初始化 ArmFfaLib，所以必須最先執行；
+# FfaTest.efi 直接發 SMC，並確認韌體已初始化 ArmFfaLib，所以必須最先執行；它會暫時換掉韌體的 buffer，
+# 接著執行的 FfaLibTest 也驗證了它有換回；
 # FfaLibTest*.efi 用 ArmFfaLib，應用程式先執行並卸載，再載入 DXE driver，確認後來的模組仍能共用 buffer。
 MARKER=FFA_TEST_PASS
 SHELL_EFI=$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi

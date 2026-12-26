@@ -2,7 +2,7 @@
   從 UEFI 驗證 FF-A：查版本、找到測試用 Secure Partition、收發 direct message。
 
   直接用 ArmSmcLib 發 SMC，不經過 ArmFfaLib（用 ArmFfaLib 的版本是 FfaLibTest.c）。
-  RX/TX buffer 每個系統只能登記一組，已由韌體內的 ArmFfaLib 使用，所以這裡只用不需要 buffer 的呼叫。
+  每個系統只能登記一組 RX/TX buffer，開機後已由韌體內的 ArmFfaLib 登記，所以測試期間先換成自己的，結束前換回。
 
   SPDX-License-Identifier: MIT
 **/
@@ -12,14 +12,12 @@
 #include <IndustryStandard/ArmFfaSvc.h>
 #include <Library/ArmSmcLib.h>
 #include <Library/BaseMemoryLib.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/UefiLib.h>
 
 // a212a92e-212f-44d5-ae91-1e171d97b8d5，與 ffa-test-sp.dts 的 uuid 相同
 STATIC CONST UINT32  mSpUuid[4] = { 0x2ea912a2, 0xd5442f21, 0x171e91ae, 0xd5b8971d };
-
-// 與 ffa-test-sp.dts 的 id 相同
-#define SP_ID  0x8001
 
 /**
   發出 FF-A 呼叫。
@@ -48,6 +46,94 @@ FfaCall (
   return TRUE;
 }
 
+/**
+  登記 RX/TX buffer，各一個 4 KB 頁面。
+
+  @param[in] Tx  TX buffer 的位址
+  @param[in] Rx  RX buffer 的位址
+
+  @retval TRUE   成功
+  @retval FALSE  呼叫失敗
+**/
+STATIC
+BOOLEAN
+MapRxTx (
+  IN UINT64  Tx,
+  IN UINT64  Rx
+  )
+{
+  ARM_SMC_ARGS  Args;
+
+  ZeroMem (&Args, sizeof (Args));
+  Args.Arg0 = ARM_FID_FFA_RXTX_MAP;
+  Args.Arg1 = Tx;
+  Args.Arg2 = Rx;
+  Args.Arg3 = 1;
+  return FfaCall (&Args);
+}
+
+/**
+  解除目前登記的 RX/TX buffer。
+
+  @retval TRUE   成功
+  @retval FALSE  呼叫失敗
+**/
+STATIC
+BOOLEAN
+UnmapRxTx (
+  VOID
+  )
+{
+  ARM_SMC_ARGS  Args;
+
+  ZeroMem (&Args, sizeof (Args));
+  Args.Arg0 = ARM_FID_FFA_RXTX_UNMAP;
+  return FfaCall (&Args);
+}
+
+/**
+  用 FFA_PARTITION_INFO_GET 以 UUID 找出測試用 Secure Partition。
+
+  @param[in]  RxTx         兩個連續的 4 KB 頁面，第一頁為 RX，第二頁為 TX
+  @param[out] PartitionId  找到的 partition ID
+
+  @retval TRUE   剛好找到一個
+  @retval FALSE  呼叫失敗或數量不符
+**/
+STATIC
+BOOLEAN
+FindPartition (
+  IN  UINT8   *RxTx,
+  OUT UINT16  *PartitionId
+  )
+{
+  ARM_SMC_ARGS  Args;
+  BOOLEAN       Found;
+
+  if (!MapRxTx ((UINTN)(RxTx + SIZE_4KB), (UINTN)RxTx)) {
+    return FALSE;
+  }
+
+  ZeroMem (&Args, sizeof (Args));
+  Args.Arg0 = ARM_FID_FFA_PARTITION_INFO_GET;
+  Args.Arg1 = mSpUuid[0];
+  Args.Arg2 = mSpUuid[1];
+  Args.Arg3 = mSpUuid[2];
+  Args.Arg4 = mSpUuid[3];
+  Found     = FfaCall (&Args);
+  if (Found) {
+    Found        = (Args.Arg2 == 1);
+    *PartitionId = ((EFI_FFA_PART_INFO_DESC *)RxTx)->PartitionId;
+
+    ZeroMem (&Args, sizeof (Args));
+    Args.Arg0 = ARM_FID_FFA_RX_RELEASE;
+    Found     = FfaCall (&Args) && Found;
+  }
+
+  // 韌體仍持有這兩頁時不能釋放，所以一定要解除對應
+  return UnmapRxTx () && Found;
+}
+
 EFI_STATUS
 EFIAPI
 UefiMain (
@@ -56,11 +142,18 @@ UefiMain (
   )
 {
   ARM_SMC_ARGS  Args;
+  UINT8         *RxTx;
   UINT16        MyId;
+  UINT16        SpId;
+  UINT64        FwTx;
+  UINT64        FwRx;
+  BOOLEAN       Found;
 
   // 本程式不使用 ArmFfaLib，所以能確認它已由韌體內常駐的 driver 初始化。
   // 否則第一個使用它的應用程式卸載後，ExitBootServices callback 會指向已釋放的記憶體
-  if (!PcdGetBool (PcdFfaExitBootEventRegistered)) {
+  FwTx = PcdGet64 (PcdFfaTxBuffer);
+  FwRx = PcdGet64 (PcdFfaRxBuffer);
+  if ((FwTx == 0) || (FwRx == 0)) {
     Print (L"ArmFfaLib is not initialized by the firmware\n");
     goto Fail;
   }
@@ -86,26 +179,30 @@ UefiMain (
 
   MyId = (UINT16)Args.Arg2;
 
-  // 只查數量，不需要 RX buffer
-  ZeroMem (&Args, sizeof (Args));
-  Args.Arg0 = ARM_FID_FFA_PARTITION_INFO_GET;
-  Args.Arg1 = mSpUuid[0];
-  Args.Arg2 = mSpUuid[1];
-  Args.Arg3 = mSpUuid[2];
-  Args.Arg4 = mSpUuid[3];
-  Args.Arg5 = FFA_PART_INFO_FLAG_TYPE_COUNT;
-  if (!FfaCall (&Args)) {
+  RxTx = AllocatePages (2);
+  if (RxTx == NULL) {
+    Print (L"Out of memory\n");
     goto Fail;
   }
 
-  Print (L"Secure partitions with the test UUID: %d\n", Args.Arg2);
-  if (Args.Arg2 != 1) {
+  // 換成自己的 buffer 來測試，再換回韌體的，讓 ArmFfaLib 之後仍能使用
+  Found = UnmapRxTx ();
+  if (Found) {
+    Found = FindPartition (RxTx, &SpId);
+    Found = MapRxTx (FwTx, FwRx) && Found;
+  }
+
+  FreePages (RxTx, 2);
+  if (!Found) {
+    Print (L"Test secure partition not found\n");
     goto Fail;
   }
+
+  Print (L"Secure partition: 0x%04x\n", SpId);
 
   ZeroMem (&Args, sizeof (Args));
   Args.Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_REQ;
-  Args.Arg1 = PACK_PARTITION_ID_INFO (MyId, SP_ID);
+  Args.Arg1 = PACK_PARTITION_ID_INFO (MyId, SpId);
   Args.Arg3 = 0x1122334455667788;
   Args.Arg4 = 0xA5A5;
   if (!FfaCall (&Args)) {
@@ -116,7 +213,7 @@ UefiMain (
   // Secure Partition 會把 x3 反相、x4 原樣送回；只有訊息真的被它處理過才會符合
   Print (L"Direct message reply: x3=0x%lx x4=0x%lx\n", Args.Arg3, Args.Arg4);
   if ((Args.Arg0 != ARM_FID_FFA_MSG_SEND_DIRECT_RESP) ||
-      (Args.Arg1 != (UINT32)PACK_PARTITION_ID_INFO (SP_ID, MyId)) ||
+      (Args.Arg1 != (UINT32)PACK_PARTITION_ID_INFO (SpId, MyId)) ||
       (Args.Arg3 != ~(UINTN)0x1122334455667788) ||
       (Args.Arg4 != 0xA5A5))
   {
