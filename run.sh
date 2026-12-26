@@ -2,8 +2,8 @@
 # 主機端入口（Mac、Linux、Windows 的 WSL2）。用法:
 #   ./run.sh build              建立映像
 #   ./run.sh shell              進入互動 shell
-#   ./run.sh make [x64|aarch64|aarch64-ffa|all] [DEBUG|RELEASE]
-#   ./run.sh test [x64|aarch64|aarch64-ffa|all]   環境驗證測試
+#   ./run.sh make [aarch64-ffa] [DEBUG|RELEASE]
+#   ./run.sh test               環境驗證測試
 # 容器工具自動偵測，可用 CONTAINER_ENGINE=docker|podman 指定
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -75,5 +75,5 @@ done
 case "$1" in
   shell) exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" ;;
   make)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" edk2-build "$@" ;;
-  test)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" --volume "$PWD/tests:/tests$VOL_SUFFIX" "$IMAGE" bash /tests/env-test.sh "$@" ;;
+  test)  exec "$ENGINE" run "${RUN_OPTS[@]}" --volume "$PWD/tests:/tests$VOL_SUFFIX" "$IMAGE" bash /tests/env-test.sh ;;
 esac
