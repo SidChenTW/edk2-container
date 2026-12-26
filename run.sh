@@ -2,7 +2,7 @@
 # 主機端入口（Mac、Linux、Windows 的 WSL2）。用法:
 #   ./run.sh build              建立映像
 #   ./run.sh shell              進入互動 shell
-#   ./run.sh make [x64|aarch64|aarch64-ffa|all] [DEBUG|RELEASE]
+#   ./run.sh make [aarch64-ffa] [DEBUG|RELEASE]
 #   ./run.sh test               環境驗證測試
 # 容器工具自動偵測，可用 CONTAINER_ENGINE=docker|podman 指定
 set -euo pipefail
@@ -28,6 +28,12 @@ esac
 
 if [ "$1" = build ]; then
   exec "$ENGINE" build --tag "$IMAGE" --file Containerfile .
+fi
+
+# 映像不存在時 docker 會嘗試從 Docker Hub 下載，並誤導成需要 docker login
+image_id=$("$ENGINE" images -q "$IMAGE")   # 連不到 docker 時，會顯示原本的錯誤並在此結束
+if [ -z "$image_id" ]; then
+  echo "錯誤：找不到映像 $IMAGE，請先執行 ./run.sh build" >&2; exit 1
 fi
 
 mkdir -p work

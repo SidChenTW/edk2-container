@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# 用法: edk2-build [x64|aarch64|aarch64-ffa|all] [DEBUG|RELEASE]（all = x64 與 aarch64）
+# 用法: edk2-build [aarch64-ffa] [DEBUG|RELEASE]
 set -euo pipefail
-TARGET_ARCH=${1:-all}
-BUILD_TYPE=${2:-DEBUG}
+TARGET=${1:-aarch64-ffa}
+BUILD_TYPE=${2:-${BUILD_TYPE:-DEBUG}}
+# 先檢查參數，打錯時不必等下載完才知道
+if [ "$TARGET" != aarch64-ffa ]; then echo "未知目標: $TARGET (aarch64-ffa)" >&2; exit 1; fi
+case "$BUILD_TYPE" in
+  DEBUG|RELEASE) ;;
+  *) echo "未知 build 類型: $BUILD_TYPE (DEBUG|RELEASE)" >&2; exit 1 ;;
+esac
 EDK2_DIR=${EDK2_DIR:-/work/edk2}
 EDK2_REF_SET=${EDK2_REF+1}
 EDK2_REF=${EDK2_REF-edk2-stable202608}   # 固定版本；設空字串 = 預設分支（master）
@@ -11,7 +17,6 @@ JOBS=${JOBS:-$(nproc)}
 
 EDK2_URL=${EDK2_URL:-https://github.com/tianocore/edk2.git}   # 可改用鏡像站；測試時指向本機儲存庫
 
-# 以下只有 aarch64-ffa 會用到
 TFA_REF=v2.16.0
 TFA_URL=https://github.com/ARM-software/arm-trusted-firmware.git
 TFA_DIR=/work/tf-a-$TFA_REF     # 目錄含版本，升級 TFA_REF 時會重新下載
@@ -50,16 +55,20 @@ else
 fi
 
 cd "$EDK2_DIR"
-[ -x BaseTools/Source/C/bin/GenFw ] || make -C BaseTools -j"$JOBS"
+# 每次都執行：能補完上次中斷的編譯，切換 EDK2 版本後也會重編；沒有變動時只需幾秒
+make -C BaseTools -j"$JOBS"
+# edksetup.sh 不會更新已存在的 Conf/*.txt。範本較新且內容不同時只警告，以免蓋掉使用者的修改
+for t in build_rule tools_def target; do
+  if [ BaseTools/Conf/$t.template -nt Conf/$t.txt ] && [ -e Conf/$t.txt ] \
+     && ! cmp -s BaseTools/Conf/$t.template Conf/$t.txt; then
+    echo "警告：$EDK2_DIR/Conf/$t.txt 比這版 EDK2 的範本舊，可能編譯失敗。沒有自己的修改時，刪除它再重跑就會重新產生。" >&2
+  fi
+done
 set --  # 清空參數，避免 edksetup.sh 把 build 參數當成它的選項
 set +u; source edksetup.sh; set -u
 
-# GCC_BIN 與 GCC_AARCH64_PREFIX 由 Containerfile 的 ENV 設定
-export ${TOOLCHAIN}_X64_PREFIX=x86_64-linux-gnu-   # 舊版 GCC5 相容
-export ${TOOLCHAIN}_AARCH64_PREFIX=aarch64-linux-gnu-
-
-build_x64()     { build -a X64     -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p OvmfPkg/OvmfPkgX64.dsc; }
-build_aarch64() { build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p ArmVirtPkg/ArmVirtQemu.dsc; }
+# GCC_AARCH64_PREFIX 由 Containerfile 的 ENV 設定
+export ${TOOLCHAIN}_AARCH64_PREFIX=aarch64-linux-gnu-   # 舊版 GCC5 相容
 
 # AARCH64 加上 FF-A：TF-A（EL3 SPMC）+ 測試用 Secure Partition + 未修改的 EDK2。
 # TF-A 會把 EDK2 載入 RAM 執行，所以用可重定位的 ArmVirtQemuKernel，不是從 flash 執行的 ArmVirtQemu
@@ -91,15 +100,7 @@ build_aarch64_ffa() {
   cp "Build/FfaTest/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/FfaTest.efi" "$out/"
 }
 
-case "$TARGET_ARCH" in
-  x64)     build_x64 ;;
-  aarch64) build_aarch64 ;;
-  aarch64-ffa) build_aarch64_ffa ;;
-  all)     build_x64; build_aarch64 ;;
-  *) echo "未知目標: $TARGET_ARCH (x64|aarch64|aarch64-ffa|all)" >&2; exit 1 ;;
-esac
+build_aarch64_ffa
 
 echo "完成。輸出："
-ls -1 Build/OvmfX64/${BUILD_TYPE}_${TOOLCHAIN}/FV/OVMF.fd 2>/dev/null || true
-ls -1 Build/ArmVirtQemu-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd 2>/dev/null || true
-ls -1 "$FFA_OUT/$BUILD_TYPE/QEMU_FFA.fd" 2>/dev/null || true
+ls -1 "$FFA_OUT/$BUILD_TYPE/QEMU_FFA.fd"

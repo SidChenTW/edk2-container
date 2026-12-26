@@ -44,10 +44,10 @@ jobs:
       - name: Install Podman if missing
         if: matrix.engine == 'podman'
         run: command -v podman || { sudo apt-get update && sudo apt-get install -y podman; }
+      - name: Running before building the image explains what to do
+        run: ./run.sh make 2>&1 | grep -F './run.sh build'
       - name: Build image
         run: ./run.sh build
-      - name: Build X64 and AARCH64 firmware
-        run: ./run.sh make all "$BUILD_TYPE"
       - name: Build AARCH64 firmware with FF-A
         run: ./run.sh make aarch64-ffa "$BUILD_TYPE"
       - name: Test, including QEMU boot
@@ -96,7 +96,7 @@ jobs:
           if [ "$CONTAINER_ENGINE" = docker ]; then service docker start; fi
       - name: Build image
         run: cd ~/edk2-container && ./run.sh build
-      - name: Build X64 and AARCH64 firmware
-        run: cd ~/edk2-container && ./run.sh make all "$BUILD_TYPE"
+      - name: Build AARCH64 firmware with FF-A
+        run: cd ~/edk2-container && ./run.sh make aarch64-ffa "$BUILD_TYPE"
       - name: Test, including QEMU boot
         run: cd ~/edk2-container && ./run.sh test
