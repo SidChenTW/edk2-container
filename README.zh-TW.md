@@ -12,7 +12,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（23 項，含兩種架構的 QEMU 開機），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（26 項，含兩種架構的 QEMU 開機），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -84,8 +84,8 @@ edk2-container/
 | 指令 | 說明 |
 |---|---|
 | `./run.sh build` | 建立 `edk2-dev` 映像。改過 `Containerfile`、`scripts/` 或 `ffa/` 後要重跑 |
-| `./run.sh make [x64\|aarch64\|aarch64-ffa\|all] [DEBUG\|RELEASE]` | 開容器跑 `edk2-build`，跑完自動離開。預設 `all DEBUG`；`all` 不含 `aarch64-ffa`，見 [FF-A](#ff-aaarch64) |
-| `./run.sh test` | 執行環境驗證測試，有任何 FAIL 時結束碼非 0 |
+| `./run.sh make [x64\|aarch64\|aarch64-ffa\|all] [DEBUG\|RELEASE]` | 開容器跑 `edk2-build`，跑完自動離開。預設 `all DEBUG`，build 類型也可用 `BUILD_TYPE` 指定；`all` 不含 `aarch64-ffa`，見 [FF-A](#ff-aaarch64) |
+| `./run.sh test [x64\|aarch64\|aarch64-ffa\|all]` | 執行環境驗證測試，有任何 FAIL 時結束碼非 0。只編了一種目標時請指定它；預設 `all` 要求 X64 與 AARCH64 都已編譯 |
 | `./run.sh shell` | 開容器進入 bash，手動操作；`exit` 離開後容器自動刪除 |
 
 容器以 `--rm` 執行：只有 `/work`（= 主機上的 `work/`）會保留，容器內其他變更離開即消失。
@@ -113,6 +113,7 @@ build -a AARCH64 -t GCC -p MdeModulePkg/MdeModulePkg.dsc
 ```bash
 ./run.sh test                  # 完整測試（含 QEMU 開機，約數分鐘）
 SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
+./run.sh test x64              # 只要求並測試 X64 韌體
 ```
 
 `tests/` 是執行時掛載進容器的，改測試不用重建映像。log 放在 `work/test-logs/`。
@@ -123,6 +124,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 2. X64 toolchain | `GCC_BIN`、gcc 目標、接受 `-m64 -mno-red-zone` | 回歸測試：避免 `-m64` 錯誤再次出現 |
 | 2b. AARCH64 toolchain | `GCC_AARCH64_PREFIX`、gcc 目標 | x86_64 主機需要 cross compiler |
 | 3. Workspace | EDK2 版本 = 固定的 `EDK2_REF`、`tools_def` 有定義 `TOOLCHAIN`、`edk2-build` 參數不干擾 `edksetup.sh` | 可重現性；回歸測試 GCC5 改名與 Usage 問題 |
+| 3b. 參數 | 目標打錯時，`edk2-build` 在下載前就報錯；會採用 `BUILD_TYPE` | 否則打錯字要等整個下載完才知道，`BUILD_TYPE=RELEASE` 也會默默編成 DEBUG |
 | 4. 產物 | `OVMF.fd`、`QEMU_EFI.fd` 存在且非空 | 交付物 |
 | 5. 開機 | X64 / AARCH64 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `startup.nsh` 印出標記後關機 | 能編譯不代表能開機。新版 EDK2 內建 Shell 不會自動開機（commit `896907b53b`），所以改由磁碟啟動 |
 | 6. FF-A | 執行 `FfaTest.efi`：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message。沒編譯 `aarch64-ffa` 時為 SKIP | TF-A、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
@@ -208,7 +210,7 @@ EDK2_REF=edk2-stable202605 ./run.sh make all   # 主機端
 TOOLCHAIN=GCC5 edk2-build all                  # 容器內（僅適用仍有 GCC5 的舊版 EDK2）
 ```
 
-要換 EDK2 版本：刪掉 `work/edk2` 後重跑，或在 `work/edk2` 內自行 `git checkout` + `git submodule update --init --recursive`。
+要換 EDK2 版本：刪掉 `work/edk2` 後重跑，或在 `work/edk2` 內自行 `git checkout` + `git submodule update --init --recursive`。採用後者時，若 `edk2-build` 警告 `Conf/` 內的檔案比範本舊，且你沒有改過該檔案，請刪除它，下次編譯會重新產生。
 
 ## 疑難排解
 

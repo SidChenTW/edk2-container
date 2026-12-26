@@ -2,7 +2,16 @@
 # 用法: edk2-build [x64|aarch64|aarch64-ffa|all] [DEBUG|RELEASE]（all = x64 與 aarch64）
 set -euo pipefail
 TARGET_ARCH=${1:-all}
-BUILD_TYPE=${2:-DEBUG}
+BUILD_TYPE=${2:-${BUILD_TYPE:-DEBUG}}
+# 先檢查參數，打錯時不必等下載完才知道
+case "$TARGET_ARCH" in
+  x64|aarch64|aarch64-ffa|all) ;;
+  *) echo "未知目標: $TARGET_ARCH (x64|aarch64|aarch64-ffa|all)" >&2; exit 1 ;;
+esac
+case "$BUILD_TYPE" in
+  DEBUG|RELEASE|NOOPT) ;;
+  *) echo "未知 build 類型: $BUILD_TYPE (DEBUG|RELEASE)" >&2; exit 1 ;;
+esac
 EDK2_DIR=${EDK2_DIR:-/work/edk2}
 EDK2_REF_SET=${EDK2_REF+1}
 EDK2_REF=${EDK2_REF-edk2-stable202608}   # 固定版本；設空字串 = 預設分支（master）
@@ -50,7 +59,15 @@ else
 fi
 
 cd "$EDK2_DIR"
-[ -x BaseTools/Source/C/bin/GenFw ] || make -C BaseTools -j"$JOBS"
+# 每次都執行：能補完上次中斷的編譯，切換 EDK2 版本後也會重編；沒有變動時只需幾秒
+make -C BaseTools -j"$JOBS"
+# edksetup.sh 不會更新已存在的 Conf/*.txt。範本較新且內容不同時只警告，以免蓋掉使用者的修改
+for t in build_rule tools_def target; do
+  if [ BaseTools/Conf/$t.template -nt Conf/$t.txt ] && [ -e Conf/$t.txt ] \
+     && ! cmp -s BaseTools/Conf/$t.template Conf/$t.txt; then
+    echo "警告：$EDK2_DIR/Conf/$t.txt 比這版 EDK2 的範本舊，可能編譯失敗。沒有自己的修改時，刪除它再重跑就會重新產生。" >&2
+  fi
+done
 set --  # 清空參數，避免 edksetup.sh 把 build 參數當成它的選項
 set +u; source edksetup.sh; set -u
 
@@ -96,7 +113,6 @@ case "$TARGET_ARCH" in
   aarch64) build_aarch64 ;;
   aarch64-ffa) build_aarch64_ffa ;;
   all)     build_x64; build_aarch64 ;;
-  *) echo "未知目標: $TARGET_ARCH (x64|aarch64|aarch64-ffa|all)" >&2; exit 1 ;;
 esac
 
 echo "完成。輸出："

@@ -12,7 +12,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (23 checks, including booting both architectures in QEMU) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (26 checks, including booting both architectures in QEMU) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -84,8 +84,8 @@ Output:
 | Command | Description |
 |---|---|
 | `./run.sh build` | Build the `edk2-dev` image. Re-run after changing `Containerfile`, `scripts/` or `ffa/` |
-| `./run.sh make [x64\|aarch64\|aarch64-ffa\|all] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `all DEBUG`; `all` does not include `aarch64-ffa`, see [FF-A](#ff-a-aarch64) |
-| `./run.sh test` | Run the environment validation tests; exits non-zero if anything FAILs |
+| `./run.sh make [x64\|aarch64\|aarch64-ffa\|all] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `all DEBUG`; the build type can also come from `BUILD_TYPE`. `all` does not include `aarch64-ffa`, see [FF-A](#ff-a-aarch64) |
+| `./run.sh test [x64\|aarch64\|aarch64-ffa\|all]` | Run the environment validation tests; exits non-zero if anything FAILs. If you built only one target, name it; the default `all` requires both X64 and AARCH64 |
 | `./run.sh shell` | Open a bash shell in a container; the container is removed on `exit` |
 
 Containers run with `--rm`: only `/work` (= `work/` on the host) persists; any other changes inside the container are lost on exit.
@@ -113,6 +113,7 @@ The image sets `GCC_BIN=x86_64-linux-gnu-` and `GCC_AARCH64_PREFIX=aarch64-linux
 ```bash
 ./run.sh test                  # Full test, including QEMU boot (a few minutes)
 SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build output
+./run.sh test x64              # Require and boot only the X64 firmware
 ```
 
 `tests/` is mounted into the container at run time, so changing tests does not require rebuilding the image. Logs go to `work/test-logs/`.
@@ -123,6 +124,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 2. X64 toolchain | `GCC_BIN`, gcc target, accepts `-m64 -mno-red-zone` | Regression test: keeps the `-m64` error from coming back |
 | 2b. AARCH64 toolchain | `GCC_AARCH64_PREFIX`, gcc target | x86_64 hosts need the cross compiler |
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
+| 3b. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 4. Output | `OVMF.fd` and `QEMU_EFI.fd` exist and are non-empty | The deliverables |
 | 5. Boot | X64 / AARCH64 boot the built `Shell.efi` from a virtual FAT disk in QEMU, run `startup.nsh` to print a marker, then shut down | Building is not booting. Newer EDK2 no longer autoboots the built-in Shell (commit `896907b53b`), so it is booted from disk |
 | 6. FF-A | Runs `FfaTest.efi`: queries the FF-A version, finds the secure partition by UUID, and exchanges a direct message. SKIP if `aarch64-ffa` has not been built | It works only if TF-A, the secure partition, its manifest and EDK2 all fit together |
@@ -208,7 +210,7 @@ EDK2_REF=edk2-stable202605 ./run.sh make all   # On the host
 TOOLCHAIN=GCC5 edk2-build all                  # Inside the container (only for older EDK2 that still has GCC5)
 ```
 
-To switch EDK2 versions: delete `work/edk2` and re-run, or run `git checkout` + `git submodule update --init --recursive` inside `work/edk2`.
+To switch EDK2 versions: delete `work/edk2` and re-run, or run `git checkout` + `git submodule update --init --recursive` inside `work/edk2`. In the second case, if `edk2-build` warns that a file in `Conf/` is older than its template, delete that file unless you edited it; the next build recreates it.
 
 ## Troubleshooting
 
