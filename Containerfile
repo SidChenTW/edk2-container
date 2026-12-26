@@ -22,7 +22,8 @@ RUN case "$(dpkg --print-architecture)" in \
 ENV GCC_AARCH64_PREFIX=aarch64-linux-gnu-
 
 COPY scripts/edk2-build.sh /usr/local/bin/edk2-build
-RUN chmod +x /usr/local/bin/edk2-build
+COPY scripts/edk2-qemu.sh /usr/local/bin/edk2-qemu
+RUN chmod +x /usr/local/bin/edk2-build /usr/local/bin/edk2-qemu
 # FF-A 的測試用 Secure Partition 與 UEFI 測試程式（edk2-build aarch64-ffa）
 COPY ffa /usr/local/share/ffa
 

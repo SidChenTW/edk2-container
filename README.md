@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (17 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (18 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -54,12 +54,14 @@ edk2-container/
 ├── LICENSE                # MIT
 ├── ffa/                   # Test secure partition and UEFI test app
 ├── scripts/
-│   └── edk2-build.sh      # edk2-build command inside the container
+│   ├── edk2-build.sh      # edk2-build command inside the container
+│   └── edk2-qemu.sh       # edk2-qemu command inside the container
 ├── tests/
 │   └── env-test.sh        # Environment validation tests (./run.sh test)
 └── work/                  # Mounted at /work in the container (not in git)
     ├── edk2/              # EDK2 source and Build/ output
     ├── tf-a-<version>/    # TF-A source
+    ├── esp/               # Virtual disk for ./run.sh qemu (fs0: in UEFI)
     └── ffa/               # Firmware output
 ```
 
@@ -79,6 +81,7 @@ Output: `work/ffa/DEBUG/QEMU_FFA.fd`
 |---|---|
 | `./run.sh build` | Build the `edk2-dev` image. Re-run after changing `Containerfile`, `scripts/` or `ffa/` |
 | `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `aarch64-ffa DEBUG`; the build type can also come from `BUILD_TYPE` |
+| `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE]` | Boot the built firmware in QEMU to the UEFI Shell. Default: `aarch64-ffa DEBUG` |
 | `./run.sh test` | Run the environment validation tests; exits non-zero if anything FAILs |
 | `./run.sh shell` | Open a bash shell in a container; the container is removed on `exit` |
 
@@ -132,20 +135,14 @@ The firmware includes [FF-A](https://developer.arm.com/documentation/den0077/lat
 | Normal world | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`, loaded by TF-A | `work/edk2`, unmodified |
 | UEFI application | `FfaTest.efi` | `ffa/FfaTestPkg/` |
 
-To boot it manually (QEMU needs `secure=on`). In newer EDK2 (commit `896907b53b`) the built-in UEFI Shell does not autoboot, so this boots the built `Shell.efi` from a virtual FAT disk:
+To boot it in QEMU to the UEFI Shell:
 
 ```bash
-./run.sh shell
-# Inside the container:
-mkdir -p /tmp/esp-ffa/EFI/BOOT && cp /work/ffa/DEBUG/FfaTest.efi /tmp/esp-ffa/
-cp /work/edk2/Build/ArmVirtQemuKernel-AArch64/DEBUG_GCC/AARCH64/Shell.efi /tmp/esp-ffa/EFI/BOOT/BOOTAA64.EFI
-qemu-system-aarch64 -nographic -M virt,secure=on -cpu cortex-a57 -m 1024 -net none \
-  -bios /work/ffa/DEBUG/QEMU_FFA.fd \
-  -drive if=none,id=esp,format=raw,file=fat:rw:/tmp/esp-ffa -device virtio-blk-pci,drive=esp
+./run.sh qemu                  # For RELEASE: ./run.sh qemu aarch64-ffa RELEASE
 # In the Shell, run fs0:FfaTest.efi; it should end with FFA_TEST_PASS
 ```
 
-Press `Ctrl-A` then `X` to quit QEMU. For RELEASE builds, replace `DEBUG` with `RELEASE` in the paths.
+Press `Ctrl-A` then `X` to quit QEMU. `work/esp/` on the host is `fs0:` in the Shell; put your own `.efi` files there before booting to run them.
 
 Limitations:
 

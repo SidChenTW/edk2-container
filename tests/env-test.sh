@@ -19,7 +19,7 @@ skip() { echo "SKIP  $1（$2）"; SKIP=$((SKIP+1)); }
 FFA_DIR=/work/ffa/$BUILD_TYPE
 
 echo "== 1. 映像內的工具 =="
-for t in gcc aarch64-linux-gnu-gcc iasl python3 git make qemu-system-aarch64; do
+for t in gcc aarch64-linux-gnu-gcc iasl python3 git make qemu-system-aarch64 edk2-qemu; do
   if command -v "$t" >/dev/null; then ok "工具存在：$t"
   else bad "工具存在：$t" "EDK2 build 或 QEMU 測試需要它；缺少代表 Containerfile 套件清單被改壞或映像沒重建"; fi
 done
@@ -74,9 +74,7 @@ if [ -s "$FD" ]; then ok "存在且非空：$FD"
 else bad "存在：$FD" "這是交付的韌體映像；不存在代表 build 失敗或還沒編" "先執行 ./run.sh make aarch64-ffa $BUILD_TYPE"; fi
 
 echo "== 6. QEMU 開機並執行 FF-A 測試 =="
-# 新版 EDK2（commit 896907b53b）把內建 Shell 改為 APP 類別、不自動開機，
-# 所以這裡用 QEMU 虛擬 FAT 磁碟，把 build 出來的 Shell.efi 放成可移除媒體的預設開機檔，
-# 再由 startup.nsh 執行 FfaTest.efi 並關機。
+# 用 ./run.sh qemu 相同的 edk2-qemu 開機，由 startup.nsh 執行 FfaTest.efi 並關機，所以也驗證了該指令。
 # 為什麼重要：FF-A 需要 TF-A、Secure Partition、manifest 與 EDK2 全部接對才會通。
 # FfaTest.efi 只在查到版本、用 UUID 找到 partition、且收到它處理過的回應時才印出 FFA_TEST_PASS。
 MARKER=FFA_TEST_PASS
@@ -87,12 +85,9 @@ if [ "${SKIP_QEMU:-0}" = 1 ]; then skip "FF-A 開機與通訊" "SKIP_QEMU=1"
 elif [ ! -s "$FD" ]; then skip "FF-A 開機與通訊" "韌體不存在，見上一節"
 elif [ ! -s "$SHELL_EFI" ]; then bad "Shell.efi 存在" "開機測試要用它當開機程式；BUILD_SHELL 可能被關掉" "$SHELL_EFI"
 else
-  rm -rf "$ESP"; mkdir -p "$ESP/EFI/BOOT"
-  cp "$SHELL_EFI" "$ESP/EFI/BOOT/BOOTAA64.EFI"
-  cp "$FFA_DIR/FfaTest.efi" "$ESP/"
+  rm -rf "$ESP"; mkdir -p "$ESP"
   printf 'fs0:FfaTest.efi\r\nreset -s\r\n' > "$ESP/startup.nsh"
-  timeout "$QEMU_TIMEOUT" qemu-system-aarch64 -M virt,secure=on -cpu cortex-a57 -m 1024 -bios "$FD" -nographic -net none \
-    -drive if=none,id=esp,format=raw,file=fat:rw:"$ESP" -device virtio-blk-pci,drive=esp \
+  ESP_DIR=$ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
     </dev/null >"$LOG" 2>&1
   rc=$?
   if grep -aq "$MARKER" "$LOG"; then
