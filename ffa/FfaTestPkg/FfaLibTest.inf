@@ -1,0 +1,26 @@
+## @file
+#  用 ArmFfaLib 驗證 FF-A 的 UEFI 應用程式。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaLibTest
+  FILE_GUID                      = 50db11ba-b98d-4320-8ecb-285b65b5670d
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FfaLibTestEntry
+
+[Sources]
+  FfaLibTest.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  ArmFfaLib
+  BaseMemoryLib
+  UefiApplicationEntryPoint
+  UefiLib

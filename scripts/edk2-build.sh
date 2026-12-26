@@ -89,7 +89,7 @@ build_aarch64_ffa() {
     mv "$TFA_DIR.partial" "$TFA_DIR"
   fi
 
-  build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p ArmVirtPkg/ArmVirtQemuKernel.dsc
+  # FfaTestPkg.dsc 引用未修改的 ArmVirtQemuKernel.dsc，輸出目錄也沿用它的
   PACKAGES_PATH=$EDK2_DIR:$FFA_SRC \
     build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p FfaTestPkg/FfaTestPkg.dsc
 
@@ -103,7 +103,7 @@ build_aarch64_ffa() {
     BL33="$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd" \
     all fip
   cp "$out/tf-a/qemu/${BUILD_TYPE,,}/qemu_fw.bios" "$out/QEMU_FFA.fd"
-  cp "Build/FfaTest/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/FfaTest.efi" "$out/"
+  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"Ffa{Test,LibTest,LibTestDxe}.efi "$out/"
 }
 
 build_aarch64_ffa

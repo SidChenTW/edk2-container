@@ -1,8 +1,8 @@
 /** @file
   從 UEFI 驗證 FF-A：查版本、找到測試用 Secure Partition、收發 direct message。
 
-  直接用 ArmSmcLib 發 SMC，而不用 EDK2 的 ArmFfaLib：ArmFfaLib 需要韌體內的 dynamic PCD，
-  並會登記 ExitBootServices callback，不適合執行完就卸載的獨立應用程式。
+  直接用 ArmSmcLib 發 SMC，不經過 ArmFfaLib（用 ArmFfaLib 的版本是 FfaLibTest.c）。
+  每個系統只能登記一組 RX/TX buffer，開機後已由韌體內的 ArmFfaLib 登記，所以測試期間先換成自己的，結束前換回。
 
   SPDX-License-Identifier: MIT
 **/
@@ -13,6 +13,7 @@
 #include <Library/ArmSmcLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/PcdLib.h>
 #include <Library/UefiLib.h>
 
 // a212a92e-212f-44d5-ae91-1e171d97b8d5，與 ffa-test-sp.dts 的 uuid 相同
@@ -46,6 +47,51 @@ FfaCall (
 }
 
 /**
+  登記 RX/TX buffer，各一個 4 KB 頁面。
+
+  @param[in] Tx  TX buffer 的位址
+  @param[in] Rx  RX buffer 的位址
+
+  @retval TRUE   成功
+  @retval FALSE  呼叫失敗
+**/
+STATIC
+BOOLEAN
+MapRxTx (
+  IN UINT64  Tx,
+  IN UINT64  Rx
+  )
+{
+  ARM_SMC_ARGS  Args;
+
+  ZeroMem (&Args, sizeof (Args));
+  Args.Arg0 = ARM_FID_FFA_RXTX_MAP;
+  Args.Arg1 = Tx;
+  Args.Arg2 = Rx;
+  Args.Arg3 = 1;
+  return FfaCall (&Args);
+}
+
+/**
+  解除目前登記的 RX/TX buffer。
+
+  @retval TRUE   成功
+  @retval FALSE  呼叫失敗
+**/
+STATIC
+BOOLEAN
+UnmapRxTx (
+  VOID
+  )
+{
+  ARM_SMC_ARGS  Args;
+
+  ZeroMem (&Args, sizeof (Args));
+  Args.Arg0 = ARM_FID_FFA_RXTX_UNMAP;
+  return FfaCall (&Args);
+}
+
+/**
   用 FFA_PARTITION_INFO_GET 以 UUID 找出測試用 Secure Partition。
 
   @param[in]  RxTx         兩個連續的 4 KB 頁面，第一頁為 RX，第二頁為 TX
@@ -64,12 +110,7 @@ FindPartition (
   ARM_SMC_ARGS  Args;
   BOOLEAN       Found;
 
-  ZeroMem (&Args, sizeof (Args));
-  Args.Arg0 = ARM_FID_FFA_RXTX_MAP;
-  Args.Arg1 = (UINTN)(RxTx + SIZE_4KB);
-  Args.Arg2 = (UINTN)RxTx;
-  Args.Arg3 = 1;
-  if (!FfaCall (&Args)) {
+  if (!MapRxTx ((UINTN)(RxTx + SIZE_4KB), (UINTN)RxTx)) {
     return FALSE;
   }
 
@@ -90,9 +131,7 @@ FindPartition (
   }
 
   // 韌體仍持有這兩頁時不能釋放，所以一定要解除對應
-  ZeroMem (&Args, sizeof (Args));
-  Args.Arg0 = ARM_FID_FFA_RXTX_UNMAP;
-  return FfaCall (&Args) && Found;
+  return UnmapRxTx () && Found;
 }
 
 EFI_STATUS
@@ -106,7 +145,18 @@ UefiMain (
   UINT8         *RxTx;
   UINT16        MyId;
   UINT16        SpId;
+  UINT64        FwTx;
+  UINT64        FwRx;
   BOOLEAN       Found;
+
+  // 本程式不使用 ArmFfaLib，所以能確認它已由韌體內常駐的 driver 初始化。
+  // 否則第一個使用它的應用程式卸載後，ExitBootServices callback 會指向已釋放的記憶體
+  FwTx = PcdGet64 (PcdFfaTxBuffer);
+  FwRx = PcdGet64 (PcdFfaRxBuffer);
+  if ((FwTx == 0) || (FwRx == 0)) {
+    Print (L"ArmFfaLib is not initialized by the firmware\n");
+    goto Fail;
+  }
 
   ZeroMem (&Args, sizeof (Args));
   Args.Arg0 = ARM_FID_FFA_VERSION;
@@ -135,7 +185,13 @@ UefiMain (
     goto Fail;
   }
 
-  Found = FindPartition (RxTx, &SpId);
+  // 換成自己的 buffer 來測試，再換回韌體的，讓 ArmFfaLib 之後仍能使用
+  Found = UnmapRxTx ();
+  if (Found) {
+    Found = FindPartition (RxTx, &SpId);
+    Found = MapRxTx (FwTx, FwRx) && Found;
+  }
+
   FreePages (RxTx, 2);
   if (!Found) {
     Print (L"Test secure partition not found\n");
