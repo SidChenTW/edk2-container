@@ -14,12 +14,13 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 CI runs `./run.sh test` (23 checks, including booting both architectures in QEMU) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
-| Linux host | Docker | Podman |
+| Host | Docker | Podman |
 |---|---|---|
-| x86_64 | `DEBUG` | `RELEASE` |
-| arm64 | `DEBUG` | `RELEASE` |
+| Linux x86_64 | `DEBUG` | `RELEASE` |
+| Linux arm64 | `DEBUG` | `RELEASE` |
+| Windows x86_64 (Docker/Podman inside WSL2 Ubuntu 26.04) | `DEBUG` | `RELEASE` |
 
-Not verified yet: Docker/Podman on macOS, and Windows (WSL2).
+Not verified yet: Docker/Podman on macOS, and Docker Desktop on Windows.
 
 > Note: `Containerfile` pins the base image by digest, and Dependabot proposes updates monthly in pull requests that CI checks. Packages installed with `apt-get` are not pinned, so a rebuilt image can still contain newer package versions.
 
