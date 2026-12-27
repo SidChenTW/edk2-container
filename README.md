@@ -36,6 +36,57 @@ Not verified yet: Docker/Podman on macOS, and Docker Desktop on Windows.
 CONTAINER_ENGINE=podman ./run.sh build
 ```
 
+### Ubuntu
+
+Install Docker Engine on Ubuntu 22.04, 24.04, 26.04 or 26.10, following [Docker's official instructions](https://docs.docker.com/engine/install/ubuntu/). Skip this if you use Podman (`sudo apt install podman`).
+
+1. Remove packages that conflict with Docker's:
+
+   ```bash
+   sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc | cut -f1)
+   ```
+
+2. Add Docker's apt repository:
+
+   ```bash
+   sudo apt update
+   sudo apt install ca-certificates curl
+   sudo install -m 0755 -d /etc/apt/keyrings
+   sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+   sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+   sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+   Types: deb
+   URIs: https://download.docker.com/linux/ubuntu
+   Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+   Components: stable
+   Architectures: $(dpkg --print-architecture)
+   Signed-By: /etc/apt/keyrings/docker.asc
+   EOF
+
+   sudo apt update
+   ```
+
+3. Install Docker:
+
+   ```bash
+   sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+   ```
+
+4. Let your user run Docker without `sudo`, which `run.sh` needs. The `docker` group grants root-level privileges, so add only accounts you trust:
+
+   ```bash
+   sudo usermod -aG docker $USER
+   ```
+
+5. Log out and back in (reboot if Ubuntu runs in a virtual machine), then check that this works without `sudo`:
+
+   ```bash
+   docker run --rm hello-world
+   ```
+
+6. Continue with the quick start below.
+
 ### Windows
 
 1. Install WSL2 with a Linux distribution such as Ubuntu, and Docker Desktop.
@@ -66,6 +117,8 @@ edk2-container/
 ```
 
 ## Quick start
+
+On Ubuntu without Docker, [install it](#ubuntu) first.
 
 ```bash
 ./run.sh build          # Build the edk2-dev image
@@ -235,7 +288,7 @@ This does not change the checked-out version or your changes. It can be re-run i
 | `Tool chain [GCC5] is not defined` | Newer EDK2 renamed it to `GCC` (the current default) |
 | Changes to `scripts/edk2-build.sh` have no effect | The script is copied in at image build time; re-run `./run.sh build` |
 | `zsh: permission denied: ./run.sh` | Execute permission was lost; run `chmod +x run.sh scripts/edk2-build.sh` |
-| `permission denied` connecting to the Docker socket (Linux) | Your user cannot access Docker; see Docker's "Linux post-installation steps" |
+| `permission denied` connecting to the Docker socket (Linux) | Your user cannot access Docker; see steps 4 and 5 of [Ubuntu](#ubuntu) |
 | After changing the base image: `No rule to make target '/usr/lib/gcc/.../include/stddef.h'` | Leftovers from the old compiler. Run `./run.sh shell`, then `make -C /work/edk2/BaseTools clean && rm -rf /work/edk2/Build` |
 | Permission or filename errors during clone/build in the mounted folder | The macOS file system is case-insensitive and shared via a mount; consider keeping the source inside the container |
 
