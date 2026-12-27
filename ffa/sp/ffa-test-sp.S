@@ -1,11 +1,11 @@
 /*
- * 測試用 FF-A Secure Partition（S-EL1），由 TF-A 的 EL3 SPMC 啟動。
+ * 測試用 FF-A Secure Partition（S-EL1），由 Hafnium 啟動。
  * - 一般的 direct message：把 x3 反相、其餘 payload 原樣送回，讓呼叫端確認訊息真的經過安全世界。
  *   只用暫存器、不碰記憶體，所以多核心可共用同一份程式碼。
  * - x4 = SP_CMD_MEM_INVERT：x3 是共享記憶體的 handle，交給 ffa-test-sp-mem.c 處理，x3 送回結果。
  *   只有開機核心設定了 stack 與 MMU，其他核心會回 NOT_SUPPORTED。
- * - Direct message 2（FF-A 1.2）：x2、x3 是服務的 UUID，相符時把 payload x4-x17 全部反相送回；
- *   不符時 x4 回 NOT_SUPPORTED。TF-A 只轉送 UUID、不檢查，所以要自己比對。
+ * - Direct message 2（FF-A 1.2）：把 payload x4-x17 全部反相送回。x2、x3 是服務的 UUID，
+ *   Hafnium 會拒絕不屬於這個 partition 的 UUID；這裡只有一個服務，所以不用再比對。
  *
  * SPDX-License-Identifier: MIT
  */
@@ -17,10 +17,6 @@
 #define FFA_NOT_SUPPORTED         -1
 
 #define SP_CMD_MEM_INVERT         0x4D454D31  /* 與 FfaMemShare.c 相同 */
-
-/* ffa-test-sp.dts 的 uuid，每 8 個 byte 為 little-endian */
-#define SP_UUID_LO                0xd5442f212ea912a2
-#define SP_UUID_HI                0xd5b8971d171e91ae
 
 /* 位址對應：虛擬位址等於實體位址，皆為 Normal、write-back、inner shareable */
 #define PT_TABLE    0x3
@@ -94,22 +90,12 @@ respond:
 message2:
 	add	w0, w0, #1              /* DIRECT_RESP2 緊接在 DIRECT_REQ2 之後 */
 	ror	w1, w1, #16             /* 對調來源與目的 partition ID */
-	ldr	x19, =SP_UUID_LO
-	ldr	x20, =SP_UUID_HI
-	cmp	x2, x19
-	ccmp	x3, x20, #0, eq         /* 前半相符才比對後半 */
 	mov	x2, xzr                 /* 回應的 x2、x3 必須為 0 */
 	mov	x3, xzr
-	b.ne	4f
 	.irp	n, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
 	mvn	x\n, x\n
 	.endr
-	b	5f
-4:	mov	x4, #FFA_NOT_SUPPORTED
-	.irp	n, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
-	mov	x\n, xzr
-	.endr
-5:	smc	#0                      /* 送出回應；返回時帶著下一則訊息 */
+	smc	#0                      /* 送出回應；返回時帶著下一則訊息 */
 	b	message
 
 mem_command:
@@ -139,8 +125,8 @@ l1_table:                                       /* 每項 1 GB */
 	.quad	0x40000000 + PT_BLOCK + PT_NS + PT_XN   /* QEMU 的 RAM；範圍要與 ffa-test-sp-mem.c 相同 */
 	.balign	4096
 l2_table:                                       /* 每項 2 MB，只對應本程式所在的安全世界記憶體 */
-	.fill	0x0e000000 >> 21, 8, 0
-	.quad	0x0e000000 + PT_BLOCK
+	.fill	0x0e400000 >> 21, 8, 0
+	.quad	0x0e400000 + PT_BLOCK
 	.balign	4096
 	.space	4096
 stack_top:

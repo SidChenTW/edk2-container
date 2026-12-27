@@ -1,5 +1,5 @@
 /*
- * 測試用 Secure Partition 的 FF-A manifest，由 TF-A 的 EL3 SPMC 解析。
+ * 測試用 Secure Partition 的 FF-A manifest，由 Hafnium 解析。
  *
  * SPDX-License-Identifier: MIT
  */
@@ -7,20 +7,24 @@
 
 / {
 	compatible = "arm,ffa-manifest-1.0";
-	#address-cells = <2>;
-	#size-cells = <1>;
 
-	ffa-version = <0x00010002>;	/* v1.2，低於此版本時 TF-A 會拒絕 direct message 2 的回應 */
-	id = <0x8001>;
+	ffa-version = <0x00010002>;	/* v1.2，direct message 2 需要此版本 */
 	/*
 	 * a212a92e-212f-44d5-ae91-1e171d97b8d5，與 ffa-test-sp.S 及 FfaTestPkg 內各程式相同。
 	 * FF-A 以 32 位元暫存器傳遞 UUID，每 4 個 byte 為 little-endian。
 	 */
 	uuid = <0x2ea912a2 0xd5442f21 0x171e91ae 0xd5b8971d>;
+	/*
+	 * 處理訊息期間，非安全世界的中斷先等待。預設會打斷 Secure Partition，呼叫端會收到 FFA_INTERRUPT，
+	 * 要用 FFA_RUN 讓它繼續；測試程式沒有這樣做，之後的呼叫就會一直收到 BUSY。
+	 */
+	ns-interrupts-action = <0>;
 	messaging-method = <0x201>;	/* 接收 direct request（bit 0）與 direct request 2（bit 9） */
 	exception-level = <2>;		/* S-EL1 */
 	execution-state = <0>;		/* AArch64 */
-	execution-ctx-count = <32>;	/* 必須等於 TF-A qemu 平台的 PLATFORM_CORE_COUNT */
-	gp-register-num = <0>;
+	execution-ctx-count = <8>;	/* 必須等於 CPU 數；Hafnium 的 QEMU 版最多 8 個 */
+	load-address = <0x0e400000>;	/* 與 spmc.dts、tb-fw-config.dts 相同 */
+	entrypoint-offset = <0x4000>;	/* TF-A 的 sptool 預設把程式放在這個位移，前面是 manifest */
+	xlat-granule = <0>;		/* 4 KB */
 	power-management-messages = <0>;
 };

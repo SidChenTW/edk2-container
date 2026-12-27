@@ -15,7 +15,7 @@
 
 #define FFA_INVALID_PARAMETERS  -2
 
-#define SP_ID                   0x8001          /* 與 ffa-test-sp.dts 的 id 相同 */
+#define SP_ID                   0x8001          /* spmc.dts 的 vm1 */
 #define PAGE_SIZE               4096
 
 /* ffa-test-sp.S 的 l1_table 對應的非安全世界記憶體 */
@@ -23,7 +23,7 @@
 #define NS_RAM_END              0x80000000ULL
 
 #define MEM_ATTR_NORMAL_WB_ISH  0x2f            /* Normal、write-back、inner shareable */
-#define MEM_PERM_RW_NX          0x06
+#define MEM_PERM_RW             0x02            /* 分享時不可指定執行權限，由 SPMC 決定 */
 #define MEM_FLAG_SHARE          (1 << 3)
 
 /* FF-A v1.1 的 memory transaction descriptor，後面接著接收端清單 */
@@ -142,7 +142,7 @@ int mem_invert(uint64_t handle, uint16_t sender_id)
 	};
 	*receiver = (struct mem_receiver) {
 		.id = SP_ID,
-		.permissions = MEM_PERM_RW_NX,
+		.permissions = MEM_PERM_RW,
 	};
 	if (ffa_call(FFA_MEM_RETRIEVE_REQ, size, size, 0) != FFA_MEM_RETRIEVE_RESP)
 		return FFA_INVALID_PARAMETERS;

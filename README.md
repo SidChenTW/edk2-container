@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (22 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (26 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -112,6 +112,7 @@ edk2-container/
 └── work/                  # Mounted at /work in the container (not in git)
     ├── edk2/              # EDK2 source and Build/ output
     ├── tf-a-<version>/    # TF-A source
+    ├── hafnium-<version>/ # Hafnium source
     ├── esp/               # Virtual disk for ./run.sh qemu (fs0: in UEFI)
     └── ffa/               # Firmware output
 ```
@@ -122,7 +123,7 @@ On Ubuntu without Docker, [install it](#ubuntu) first.
 
 ```bash
 ./run.sh build          # Build the edk2-dev image
-./run.sh make           # First run clones EDK2 and TF-A and builds BaseTools, then builds the firmware
+./run.sh make           # First run clones EDK2, TF-A and Hafnium and builds BaseTools, then builds the firmware
 ./run.sh test           # Boot it in QEMU and test FF-A
 ```
 
@@ -168,12 +169,12 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 
 | Section | Checks | Why it matters |
 |---|---|---|
-| 1. Tools | gcc, aarch64 gcc, iasl, python3, git, make, QEMU | Prerequisites for building and boot testing |
+| 1. Tools | gcc, aarch64 gcc, iasl, python3, git, make, QEMU, and clang, gn and ninja for Hafnium | Prerequisites for building and boot testing |
 | 2. AARCH64 toolchain | `GCC_AARCH64_PREFIX`, gcc target | x86_64 hosts need the cross compiler |
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
-| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, and exchanges a direct message; then runs `FfaMemShare.efi` to test memory sharing and `FfaDirectMsg2.efi` to test direct message 2 | Building is not booting; it works only if TF-A, the secure partition, its manifest and EDK2 all fit together |
+| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, and exchanges a direct message; then runs `FfaMemShare.efi` to test memory sharing and `FfaDirectMsg2.efi` to test direct message 2; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -183,7 +184,8 @@ The firmware includes [FF-A](https://developer.arm.com/documentation/den0077/lat
 
 | Level | Component | Source |
 |---|---|---|
-| EL3 | TF-A with the SPMD and SPMC (the FF-A implementation) | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`, unmodified |
+| EL3 | TF-A with the SPMD, which passes FF-A calls between the two worlds | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`, unmodified |
+| S-EL2 | [Hafnium](https://hafnium.readthedocs.io/), the SPMC, which manages secure partitions | [TF-Hafnium](https://github.com/TF-Hafnium/hafnium) `v2.16.0`, unmodified; configured in `ffa/hafnium/` |
 | S-EL1 | Test secure partition (ID `0x8001`); inverts x3 of each message and sends it back, and can invert the contents of shared memory or a whole direct message 2 | `ffa/sp/` |
 | Normal world | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`, loaded by TF-A | `work/edk2`, unmodified |
 | UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver), `FfaMemShare.efi`, `FfaDirectMsg2.efi` | `ffa/FfaTestPkg/` |
@@ -238,12 +240,14 @@ The UEFI side uses EDK2's `ArmFfaMemMgmtLib`, which your own programs can use to
 
 `FfaDirectMsg2.efi` (`ffa/FfaTestPkg/FfaDirectMsg2.c`) sends 14 values, checks that the secure partition inverted every one, and then checks that an unknown UUID is refused. The receiving side is `message2` in `ffa/sp/ffa-test-sp.S`. To use direct message 2 in your own secure partition:
 
-- In the manifest, set `ffa-version` to 1.2 and bit 9 of `messaging-method`. With a lower version, TF-A rejects the reply; with the test secure partition, UEFI then hangs in the call.
-- Check the UUID yourself. TF-A only passes it on.
+- In the manifest, set `ffa-version` to 1.2 and bit 9 of `messaging-method`.
+- Hafnium refuses a UUID that does not belong to the partition. If a partition provides several services, it tells them apart by x2 and x3.
 
 Limitations:
 
-- TF-A's EL3 SPMC supports a single S-EL1 secure partition. Running several needs an SPMC at S-EL2 (such as Hafnium), which is not included here.
+- Hafnium can run several secure partitions at once, but only one is configured and tested here.
+- QEMU needs `virtualization=on,gic-version=3,mte=on` and a CPU with S-EL2 (`./run.sh qemu` sets these), with at most 8 CPUs; only 1 has been tested.
+- Normal world interrupts wait while the test secure partition handles a message (`ns-interrupts-action` in its manifest). If your own secure partition runs for longer and should allow interrupts, the caller must handle `FFA_INTERRUPT` and resume it with `FFA_RUN`.
 - The tests cover version discovery, partition discovery, direct messages (both kinds) and memory sharing (`FFA_MEM_SHARE`); `FFA_MEM_LEND` and notifications are not tested.
 - The test secure partition handles shared memory only on the boot core, and only in the first 1 GB of QEMU's RAM (`./run.sh qemu` uses 1 GB).
 - Your own DXE drivers are loaded from the Shell, not built into the firmware. Running one automatically during boot needs an FDF of your own, which is not included here.

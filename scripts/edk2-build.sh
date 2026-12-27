@@ -20,6 +20,9 @@ EDK2_URL=${EDK2_URL:-https://github.com/tianocore/edk2.git}   # 可改用鏡像�
 TFA_REF=v2.16.0
 TFA_URL=https://github.com/ARM-software/arm-trusted-firmware.git
 TFA_DIR=/work/tf-a-$TFA_REF     # 目錄含版本，升級 TFA_REF 時會重新下載
+HAFNIUM_REF=v2.16.0
+HAFNIUM_URL=https://github.com/TF-Hafnium      # 官方的唯讀鏡像
+HAFNIUM_DIR=/work/hafnium-$HAFNIUM_REF
 FFA_SRC=/usr/local/share/ffa
 FFA_OUT=/work/ffa
 
@@ -76,7 +79,7 @@ set +u; source edksetup.sh; set -u
 # GCC_AARCH64_PREFIX 由 Containerfile 的 ENV 設定
 export ${TOOLCHAIN}_AARCH64_PREFIX=aarch64-linux-gnu-   # 舊版 GCC5 相容
 
-# AARCH64 加上 FF-A：TF-A（EL3 SPMC）+ 測試用 Secure Partition + 未修改的 EDK2。
+# AARCH64 加上 FF-A：TF-A + Hafnium（S-EL2 SPMC）+ 測試用 Secure Partition + 未修改的 EDK2。
 # TF-A 會把 EDK2 載入 RAM 執行，所以用可重定位的 ArmVirtQemuKernel，不是從 flash 執行的 ArmVirtQemu
 build_aarch64_ffa() {
   local out=$FFA_OUT/$BUILD_TYPE debug=0
@@ -89,6 +92,20 @@ build_aarch64_ffa() {
     mv "$TFA_DIR.partial" "$TFA_DIR"
   fi
 
+  if [ ! -e "$HAFNIUM_DIR/.git" ]; then
+    rm -rf "$HAFNIUM_DIR.partial"
+    git -c advice.detachedHead=false clone --depth 1 --branch "$HAFNIUM_REF" "$HAFNIUM_URL/hafnium.git" "$HAFNIUM_DIR.partial"
+    # 只抓編譯需要的 submodule；其餘是測試工具與預先編好的執行檔
+    local m
+    for m in project/reference third_party/dtc third_party/googletest; do
+      git -C "$HAFNIUM_DIR.partial" config "submodule.$m.url" "$HAFNIUM_URL/hafnium-${m//\//-}.git"
+      git -C "$HAFNIUM_DIR.partial" submodule update --init --depth 1 "$m"
+    done
+    mv "$HAFNIUM_DIR.partial" "$HAFNIUM_DIR"
+  fi
+  # Hafnium 只支援 clang，版本用它文件建議的 22
+  PATH=/usr/lib/llvm-22/bin:$PATH make -C "$HAFNIUM_DIR" PLATFORM=secure_qemu_aarch64
+
   # FfaTestPkg.dsc 引用未修改的 ArmVirtQemuKernel.dsc，輸出目錄也沿用它的
   PACKAGES_PATH=$EDK2_DIR:$FFA_SRC \
     build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p FfaTestPkg/FfaTestPkg.dsc
@@ -100,9 +117,18 @@ build_aarch64_ffa() {
     -o "$out/ffa-test-sp.elf" "$FFA_SRC/sp/ffa-test-sp.S" "$FFA_SRC/sp/ffa-test-sp-mem.c"
   aarch64-linux-gnu-objcopy -O binary "$out/ffa-test-sp.elf" "$out/ffa-test-sp.bin"
 
+  printf '{ "ffa-test-sp": { "image": "%s", "pm": "%s" } }\n' \
+    "$out/ffa-test-sp.bin" "$FFA_SRC/sp/ffa-test-sp.dts" > "$out/sp-layout.json"
+
+  # Hafnium 會使用 PAuth、MTE 與 SVE，TF-A 沒有開放的話，它執行到時會當掉。
+  # host-poetry 設為空：TF-A 預設用 poetry 準備 Python 套件，這裡改用映像內的 venv
   make -C "$TFA_DIR" -j"$JOBS" CROSS_COMPILE=aarch64-linux-gnu- PLAT=qemu DEBUG="$debug" BUILD_BASE="$out/tf-a" \
-    SPD=spmd SPMD_SPM_AT_SEL2=0 SPMC_AT_EL3=1 \
-    BL32="$out/ffa-test-sp.bin" QEMU_TOS_FW_CONFIG_DTS="$FFA_SRC/sp/ffa-test-sp.dts" \
+    host-poetry= PYTHON=/opt/tf-a-venv/bin/python3 \
+    SPD=spmd SPMD_SPM_AT_SEL2=1 QEMU_USE_GIC_DRIVER=QEMU_GICV3 \
+    BRANCH_PROTECTION=1 CTX_INCLUDE_PAUTH_REGS=2 ENABLE_FEAT_MTE2=2 ENABLE_SVE_FOR_SWD=1 \
+    BL32="$HAFNIUM_DIR/out/reference/secure_qemu_aarch64_clang/hafnium.bin" \
+    QEMU_TOS_FW_CONFIG_DTS="$FFA_SRC/hafnium/spmc.dts" QEMU_TB_FW_CONFIG_DTS="$FFA_SRC/hafnium/tb-fw-config.dts" \
+    SP_LAYOUT_FILE="$out/sp-layout.json" \
     BL33="$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd" \
     all fip
   cp "$out/tf-a/qemu/${BUILD_TYPE,,}/qemu_fw.bios" "$out/QEMU_FFA.fd"

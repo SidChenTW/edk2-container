@@ -1,0 +1,17 @@
+/*
+ * 告訴 TF-A 的 BL2 要從韌體映像載入哪些 Secure Partition，以及載入位址。
+ *
+ * SPDX-License-Identifier: MIT
+ */
+/dts-v1/;
+
+/ {
+	secure-partitions {
+		compatible = "arm,sp";
+
+		ffa-test-sp {
+			uuid = "a212a92e-212f-44d5-ae91-1e171d97b8d5";	/* 與 ffa-test-sp.dts 相同 */
+			load-address = <0x0e400000>;
+		};
+	};
+};
