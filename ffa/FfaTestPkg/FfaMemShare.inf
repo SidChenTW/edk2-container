@@ -1,0 +1,28 @@
+## @file
+#  FF-A 記憶體分享範例。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaMemShare
+  FILE_GUID                      = 39139494-cbab-4189-9756-4e1387448cb7
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FfaMemShareEntry
+
+[Sources]
+  FfaMemShare.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  ArmFfaLib
+  ArmFfaMemMgmtLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiLib

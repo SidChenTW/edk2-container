@@ -94,7 +94,10 @@ build_aarch64_ffa() {
     build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p FfaTestPkg/FfaTestPkg.dsc
 
   mkdir -p "$out"
-  aarch64-linux-gnu-gcc -nostdlib -static -Wl,--build-id=none -o "$out/ffa-test-sp.elf" "$FFA_SRC/sp/ffa-test-sp.S"
+  # Secure Partition 沒有 C 函式庫；不用浮點暫存器，因為 TF-A 預設不會替它保存
+  aarch64-linux-gnu-gcc -O2 -Wall -Werror -ffreestanding -mgeneral-regs-only -mstrict-align -fno-stack-protector -fno-pie \
+    -nostdlib -static -Wl,--build-id=none -T "$FFA_SRC/sp/ffa-test-sp.ld" \
+    -o "$out/ffa-test-sp.elf" "$FFA_SRC/sp/ffa-test-sp.S" "$FFA_SRC/sp/ffa-test-sp-mem.c"
   aarch64-linux-gnu-objcopy -O binary "$out/ffa-test-sp.elf" "$out/ffa-test-sp.bin"
 
   make -C "$TFA_DIR" -j"$JOBS" CROSS_COMPILE=aarch64-linux-gnu- PLAT=qemu DEBUG="$debug" BUILD_BASE="$out/tf-a" \
@@ -103,7 +106,7 @@ build_aarch64_ffa() {
     BL33="$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd" \
     all fip
   cp "$out/tf-a/qemu/${BUILD_TYPE,,}/qemu_fw.bios" "$out/QEMU_FFA.fd"
-  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"Ffa{Test,LibTest,LibTestDxe}.efi "$out/"
+  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"Ffa{Test,LibTest,LibTestDxe,MemShare}.efi "$out/"
 }
 
 build_aarch64_ffa

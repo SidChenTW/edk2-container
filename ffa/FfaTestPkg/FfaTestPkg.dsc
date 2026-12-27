@@ -11,6 +11,7 @@
 
 [LibraryClasses]
   ArmFfaLib|MdeModulePkg/Library/ArmFfaLib/ArmFfaDxeLib.inf
+  ArmFfaMemMgmtLib|MdePkg/Library/ArmFfaMemMgmtLib/ArmFfaMemMgmtLib.inf
   ArmSvcLib|MdePkg/Library/ArmSvcLib/ArmSvcLib.inf
 
 [PcdsDynamicExDefault]
@@ -32,3 +33,4 @@
   FfaTestPkg/FfaTest.inf
   FfaTestPkg/FfaLibTest.inf
   FfaTestPkg/FfaLibTestDxe.inf
+  FfaTestPkg/FfaMemShare.inf

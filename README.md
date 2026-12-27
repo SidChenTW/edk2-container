@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (20 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (21 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -120,7 +120,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
-| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, and exchanges a direct message | Building is not booting; it works only if TF-A, the secure partition, its manifest and EDK2 all fit together |
+| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, and exchanges a direct message; then runs `FfaMemShare.efi` to test memory sharing | Building is not booting; it works only if TF-A, the secure partition, its manifest and EDK2 all fit together |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -131,9 +131,9 @@ The firmware includes [FF-A](https://developer.arm.com/documentation/den0077/lat
 | Level | Component | Source |
 |---|---|---|
 | EL3 | TF-A with the SPMD and SPMC (the FF-A implementation) | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`, unmodified |
-| S-EL1 | Test secure partition (ID `0x8001`); inverts x3 of each message and sends it back | `ffa/sp/` |
+| S-EL1 | Test secure partition (ID `0x8001`); inverts x3 of each message and sends it back, and can invert the contents of shared memory | `ffa/sp/` |
 | Normal world | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`, loaded by TF-A | `work/edk2`, unmodified |
-| UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver) | `ffa/FfaTestPkg/` |
+| UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver), `FfaMemShare.efi` | `ffa/FfaTestPkg/` |
 
 To boot it in QEMU to the UEFI Shell:
 
@@ -143,6 +143,7 @@ To boot it in QEMU to the UEFI Shell:
 #   fs0:FfaTest.efi               should end with FFA_TEST_PASS
 #   fs0:FfaLibTest.efi            should end with FFA_LIB_TEST_PASS
 #   load fs0:FfaLibTestDxe.efi    should end with FFA_LIB_TEST_PASS
+#   fs0:FfaMemShare.efi           should end with FFA_MEM_SHARE_PASS
 ```
 
 Press `Ctrl-A` then `X` to quit QEMU. `work/esp/` on the host is `fs0:` in the Shell; put your own `.efi` files there before booting to run them.
@@ -157,10 +158,25 @@ UEFI applications and DXE drivers can use EDK2's `ArmFfaLib`. The settings it ne
 
 The system can register only one pair of RX/TX buffers, and `ArmFfaLib` uses it. Make calls that need the buffers through `ArmFfaLib`; your own `FFA_RXTX_MAP` fails.
 
+### Sample: memory sharing
+
+A direct message carries only a few registers. For more data, share memory with the secure partition. `FfaMemShare.efi` shares two pages, has the secure partition invert their contents, and takes them back:
+
+| Step | Done by | FF-A call | Code |
+|---|---|---|---|
+| 1. Share the memory and get a handle | UEFI | `FFA_MEM_SHARE` | `ffa/FfaTestPkg/FfaMemShare.c` |
+| 2. Send the handle | UEFI | `FFA_MSG_SEND_DIRECT_REQ` | Same as above |
+| 3. Get the memory by its handle and invert the contents | Secure partition | `FFA_MEM_RETRIEVE_REQ` | `ffa/sp/ffa-test-sp-mem.c` |
+| 4. Give up the memory | Secure partition | `FFA_MEM_RELINQUISH` | Same as above |
+| 5. Reclaim the memory, which invalidates the handle | UEFI | `FFA_MEM_RECLAIM` | `ffa/FfaTestPkg/FfaMemShare.c` |
+
+The UEFI side uses EDK2's `ArmFfaMemMgmtLib`, which your own programs can use too.
+
 Limitations:
 
 - TF-A's EL3 SPMC supports a single S-EL1 secure partition. Running several needs an SPMC at S-EL2 (such as Hafnium), which is not included here.
-- The test covers version discovery, partition discovery and direct messages; memory sharing (`FFA_MEM_SHARE` and related) and notifications are not tested.
+- The tests cover version discovery, partition discovery, direct messages and memory sharing (`FFA_MEM_SHARE`); `FFA_MEM_LEND` and notifications are not tested.
+- The test secure partition handles shared memory only on the boot core, and only in the first 1 GB of QEMU's RAM (`./run.sh qemu` uses 1 GB).
 - Your own DXE drivers are loaded from the Shell, not built into the firmware. Running one automatically during boot needs an FDF of your own, which is not included here.
 
 ## edk2-build environment variables

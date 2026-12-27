@@ -89,7 +89,7 @@ elif [ ! -s "$FD" ]; then skip "FF-A 開機與通訊" "韌體不存在，見上�
 elif [ ! -s "$SHELL_EFI" ]; then bad "Shell.efi 存在" "開機測試要用它當開機程式；BUILD_SHELL 可能被關掉" "$SHELL_EFI"
 else
   rm -rf "$ESP"; mkdir -p "$ESP"
-  printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' 'reset -s' > "$ESP/startup.nsh"
+  printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' fs0:FfaMemShare.efi 'reset -s' > "$ESP/startup.nsh"
   ESP_DIR=$ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
     </dev/null >"$LOG" 2>&1
   rc=$?
@@ -101,6 +101,8 @@ else
     if grep -aq "${m%%:*}: FFA_LIB_TEST_PASS" "$LOG"; then ok "ArmFfaLib 可用於 ${m#*:}（${m%%:*}.efi）"
     else bad "ArmFfaLib 可用於 ${m#*:}（${m%%:*}.efi）" "ArmFfaLib 需要平台提供 PCD 並由常駐 driver 初始化；少了任何一項，使用它的程式都不能運作" "見 $LOG"; fi
   done
+  if grep -aq "FFA_MEM_SHARE_PASS" "$LOG"; then ok "UEFI 與 Secure Partition 分享記憶體（FfaMemShare.efi）"
+  else bad "UEFI 與 Secure Partition 分享記憶體（FfaMemShare.efi）" "暫存器放不下的資料要靠共享記憶體交換；範例確認內容真的被安全世界改過，且收回後不能再存取" "見 $LOG"; fi
 fi
 
 echo
