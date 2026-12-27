@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（21 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（22 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -120,7 +120,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 3. Workspace | EDK2 版本 = 固定的 `EDK2_REF`、`tools_def` 有定義 `TOOLCHAIN`、`edk2-build` 參數不干擾 `edksetup.sh` | 可重現性；回歸測試 GCC5 改名與 Usage 問題 |
 | 4. 參數 | 目標打錯時，`edk2-build` 在下載前就報錯；會採用 `BUILD_TYPE` | 否則打錯字要等整個下載完才知道，`BUILD_TYPE=RELEASE` 也會默默編成 DEBUG |
 | 5. 產物 | `QEMU_FFA.fd` 存在且非空 | 交付物 |
-| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message；再執行 `FfaMemShare.efi` 測試記憶體分享 | 能編譯不代表能開機；TF-A、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
+| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2 | 能編譯不代表能開機；TF-A、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -131,9 +131,9 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 位置 | 元件 | 來源 |
 |---|---|---|
 | EL3 | TF-A，內含 SPMD 與 SPMC（FF-A 的實作） | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`，未修改 |
-| S-EL1 | 測試用 Secure Partition（ID `0x8001`），把訊息的 x3 反相後送回，也能反相共享記憶體的內容 | `ffa/sp/` |
+| S-EL1 | 測試用 Secure Partition（ID `0x8001`），把訊息的 x3 反相後送回，也能反相共享記憶體或整個 direct message 2 的內容 | `ffa/sp/` |
 | 非安全世界 | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`，由 TF-A 載入 | `work/edk2`，未修改 |
-| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver）、`FfaMemShare.efi` | `ffa/FfaTestPkg/` |
+| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver）、`FfaMemShare.efi`、`FfaDirectMsg2.efi` | `ffa/FfaTestPkg/` |
 
 用 QEMU 開機到 UEFI Shell：
 
@@ -144,6 +144,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 #   fs0:FfaLibTest.efi            最後應印出 FFA_LIB_TEST_PASS
 #   load fs0:FfaLibTestDxe.efi    最後應印出 FFA_LIB_TEST_PASS
 #   fs0:FfaMemShare.efi           最後應印出 FFA_MEM_SHARE_PASS
+#   fs0:FfaDirectMsg2.efi         最後應印出 FFA_DIRECT_MSG2_PASS
 ```
 
 `Ctrl-A` 再按 `X` 離開 QEMU。主機上的 `work/esp/` 就是 Shell 內的 `fs0:`，開機前把自己的 `.efi` 檔放進去即可執行。
@@ -172,10 +173,25 @@ direct message 只能用暫存器傳少量資料；資料較多時，可以把�
 
 UEFI 端使用 EDK2 的 `ArmFfaMemMgmtLib`，自己的程式也可以用。
 
+### 範例：direct message 2（FF-A 1.2）
+
+`FFA_MSG_SEND_DIRECT_REQ2` 能傳的資料比原本的 direct message 多，並用 UUID 指定服務，所以一個 Secure Partition 可以提供多個服務：
+
+| | Direct message | Direct message 2 |
+|---|---|---|
+| 可傳資料 | 5 個暫存器（x3–x7） | 14 個暫存器（x4–x17） |
+| 服務的 UUID | 無 | x2、x3 |
+| `ArmFfaLib` 函式 | `ArmFfaLibMsgSendDirectReq` | `ArmFfaLibMsgSendDirectReq2` |
+
+`FfaDirectMsg2.efi`（`ffa/FfaTestPkg/FfaDirectMsg2.c`）送出 14 個值，確認每個都被 Secure Partition 反相，再確認未知的 UUID 會被拒絕。接收端是 `ffa/sp/ffa-test-sp.S` 的 `message2`。自己的 Secure Partition 要使用時：
+
+- manifest 的 `ffa-version` 要設為 1.2，`messaging-method` 要設定 bit 9。版本較低時，TF-A 會拒絕回應；以測試用 Secure Partition 來說，UEFI 會停在這個呼叫。
+- UUID 要自己檢查，TF-A 只負責轉送。
+
 限制：
 
 - TF-A 的 EL3 SPMC 只支援一個 S-EL1 Secure Partition。要同時跑多個，需改用 S-EL2 的 SPMC（例如 Hafnium），這裡沒有包含。
-- 測試涵蓋版本查詢、partition 查詢與 direct message 與記憶體分享（`FFA_MEM_SHARE`）；`FFA_MEM_LEND` 與 notification 沒有測試。
+- 測試涵蓋版本查詢、partition 查詢、direct message（兩種）與記憶體分享（`FFA_MEM_SHARE`）；`FFA_MEM_LEND` 與 notification 沒有測試。
 - 測試用 Secure Partition 只能在開機核心處理共享記憶體，且只能存取 QEMU 的前 1 GB RAM（`./run.sh qemu` 的設定就是 1 GB）。
 - 自己的 DXE driver 由 Shell 載入，不會放進韌體；要在開機過程中自動執行，需另外提供 FDF，這裡沒有包含。
 

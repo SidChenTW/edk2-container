@@ -106,7 +106,7 @@ build_aarch64_ffa() {
     BL33="$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd" \
     all fip
   cp "$out/tf-a/qemu/${BUILD_TYPE,,}/qemu_fw.bios" "$out/QEMU_FFA.fd"
-  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"Ffa{Test,LibTest,LibTestDxe,MemShare}.efi "$out/"
+  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2}.efi "$out/"
 }
 
 build_aarch64_ffa

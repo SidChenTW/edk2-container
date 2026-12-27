@@ -4,16 +4,23 @@
  *   只用暫存器、不碰記憶體，所以多核心可共用同一份程式碼。
  * - x4 = SP_CMD_MEM_INVERT：x3 是共享記憶體的 handle，交給 ffa-test-sp-mem.c 處理，x3 送回結果。
  *   只有開機核心設定了 stack 與 MMU，其他核心會回 NOT_SUPPORTED。
+ * - Direct message 2（FF-A 1.2）：x2、x3 是服務的 UUID，相符時把 payload x4-x17 全部反相送回；
+ *   不符時 x4 回 NOT_SUPPORTED。TF-A 只轉送 UUID、不檢查，所以要自己比對。
  *
  * SPDX-License-Identifier: MIT
  */
 
 #define FFA_MSG_WAIT              0x8400006B
 #define FFA_MSG_SEND_DIRECT_REQ   0x6F        /* 功能編號，SMC32 與 SMC64 共用 */
+#define FFA_MSG_SEND_DIRECT_REQ2  0x8D        /* 功能編號，只有 SMC64 */
 #define FFA_SECONDARY_EP_REGISTER 0xC4000087
 #define FFA_NOT_SUPPORTED         -1
 
 #define SP_CMD_MEM_INVERT         0x4D454D31  /* 與 FfaMemShare.c 相同 */
+
+/* ffa-test-sp.dts 的 uuid，每 8 個 byte 為 little-endian */
+#define SP_UUID_LO                0xd5442f212ea912a2
+#define SP_UUID_HI                0xd5b8971d171e91ae
 
 /* 位址對應：虛擬位址等於實體位址，皆為 Normal、write-back、inner shareable */
 #define PT_TABLE    0x3
@@ -64,8 +71,10 @@ wait:
 	smc	#0
 
 message:
-	and	w8, w0, #0xff
-	cmp	w8, #FFA_MSG_SEND_DIRECT_REQ
+	and	w19, w0, #0xff          /* 不能用 x8-x17：direct message 2 用它們傳資料 */
+	cmp	w19, #FFA_MSG_SEND_DIRECT_REQ2
+	b.eq	message2
+	cmp	w19, #FFA_MSG_SEND_DIRECT_REQ
 	b.ne	wait
 
 	add	w0, w0, #1              /* DIRECT_RESP 緊接在 DIRECT_REQ 之後，保留 SMC32/64 */
@@ -80,6 +89,27 @@ respond:
 	tbnz	w0, #30, 1f
 	mov	w3, w3                  /* SMC32：只使用低 32 位元 */
 1:	smc	#0                      /* 送出回應；返回時帶著下一則訊息 */
+	b	message
+
+message2:
+	add	w0, w0, #1              /* DIRECT_RESP2 緊接在 DIRECT_REQ2 之後 */
+	ror	w1, w1, #16             /* 對調來源與目的 partition ID */
+	ldr	x19, =SP_UUID_LO
+	ldr	x20, =SP_UUID_HI
+	cmp	x2, x19
+	ccmp	x3, x20, #0, eq         /* 前半相符才比對後半 */
+	mov	x2, xzr                 /* 回應的 x2、x3 必須為 0 */
+	mov	x3, xzr
+	b.ne	4f
+	.irp	n, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
+	mvn	x\n, x\n
+	.endr
+	b	5f
+4:	mov	x4, #FFA_NOT_SUPPORTED
+	.irp	n, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17
+	mov	x\n, xzr
+	.endr
+5:	smc	#0                      /* 送出回應；返回時帶著下一則訊息 */
 	b	message
 
 mem_command:

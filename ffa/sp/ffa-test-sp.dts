@@ -10,14 +10,14 @@
 	#address-cells = <2>;
 	#size-cells = <1>;
 
-	ffa-version = <0x00010001>;	/* v1.1 */
+	ffa-version = <0x00010002>;	/* v1.2，低於此版本時 TF-A 會拒絕 direct message 2 的回應 */
 	id = <0x8001>;
 	/*
-	 * a212a92e-212f-44d5-ae91-1e171d97b8d5，與 FfaTest.c 的 mSpUuid 相同。
+	 * a212a92e-212f-44d5-ae91-1e171d97b8d5，與 ffa-test-sp.S 及 FfaTestPkg 內各程式相同。
 	 * FF-A 以 32 位元暫存器傳遞 UUID，每 4 個 byte 為 little-endian。
 	 */
 	uuid = <0x2ea912a2 0xd5442f21 0x171e91ae 0xd5b8971d>;
-	messaging-method = <0x1>;	/* 只接收 direct request */
+	messaging-method = <0x201>;	/* 接收 direct request（bit 0）與 direct request 2（bit 9） */
 	exception-level = <2>;		/* S-EL1 */
 	execution-state = <0>;		/* AArch64 */
 	execution-ctx-count = <32>;	/* 必須等於 TF-A qemu 平台的 PLATFORM_CORE_COUNT */

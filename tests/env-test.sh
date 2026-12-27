@@ -89,7 +89,7 @@ elif [ ! -s "$FD" ]; then skip "FF-A 開機與通訊" "韌體不存在，見上�
 elif [ ! -s "$SHELL_EFI" ]; then bad "Shell.efi 存在" "開機測試要用它當開機程式；BUILD_SHELL 可能被關掉" "$SHELL_EFI"
 else
   rm -rf "$ESP"; mkdir -p "$ESP"
-  printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' fs0:FfaMemShare.efi 'reset -s' > "$ESP/startup.nsh"
+  printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' fs0:FfaMemShare.efi fs0:FfaDirectMsg2.efi 'reset -s' > "$ESP/startup.nsh"
   ESP_DIR=$ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
     </dev/null >"$LOG" 2>&1
   rc=$?
@@ -103,6 +103,8 @@ else
   done
   if grep -aq "FFA_MEM_SHARE_PASS" "$LOG"; then ok "UEFI 與 Secure Partition 分享記憶體（FfaMemShare.efi）"
   else bad "UEFI 與 Secure Partition 分享記憶體（FfaMemShare.efi）" "暫存器放不下的資料要靠共享記憶體交換；範例確認內容真的被安全世界改過，且收回後不能再存取" "見 $LOG"; fi
+  if grep -aq "FFA_DIRECT_MSG2_PASS" "$LOG"; then ok "用 UUID 指定服務並收發 direct message 2（FfaDirectMsg2.efi）"
+  else bad "用 UUID 指定服務並收發 direct message 2（FfaDirectMsg2.efi）" "UEFI、TF-A 與 Secure Partition 都要支援 FF-A 1.2 才會通；範例確認 14 個暫存器都送達，且 UUID 不符時會被拒絕" "見 $LOG"; fi
 fi
 
 echo

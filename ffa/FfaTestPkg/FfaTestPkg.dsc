@@ -34,3 +34,4 @@
   FfaTestPkg/FfaLibTest.inf
   FfaTestPkg/FfaLibTestDxe.inf
   FfaTestPkg/FfaMemShare.inf
+  FfaTestPkg/FfaDirectMsg2.inf

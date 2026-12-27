@@ -1,0 +1,26 @@
+## @file
+#  FF-A direct message 2 範例。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaDirectMsg2
+  FILE_GUID                      = 7ad0fdc2-6c3f-4bd8-9a51-0e5cf0b7d9a4
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FfaDirectMsg2Entry
+
+[Sources]
+  FfaDirectMsg2.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  ArmFfaLib
+  BaseMemoryLib
+  UefiApplicationEntryPoint
+  UefiLib
