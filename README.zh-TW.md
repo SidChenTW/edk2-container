@@ -36,6 +36,57 @@
 CONTAINER_ENGINE=podman ./run.sh build
 ```
 
+### Ubuntu
+
+在 Ubuntu 22.04、24.04、26.04 或 26.10 上安裝 Docker Engine，步驟依照 [Docker 官方文件](https://docs.docker.com/engine/install/ubuntu/)。使用 Podman 的話可略過（`sudo apt install podman`）。
+
+1. 移除會與 Docker 衝突的套件：
+
+   ```bash
+   sudo apt remove $(dpkg --get-selections docker.io docker-compose docker-compose-v2 docker-doc docker-buildx podman-docker containerd runc | cut -f1)
+   ```
+
+2. 加入 Docker 的 apt 套件來源：
+
+   ```bash
+   sudo apt update
+   sudo apt install ca-certificates curl
+   sudo install -m 0755 -d /etc/apt/keyrings
+   sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+   sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+   sudo tee /etc/apt/sources.list.d/docker.sources <<EOF
+   Types: deb
+   URIs: https://download.docker.com/linux/ubuntu
+   Suites: $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}")
+   Components: stable
+   Architectures: $(dpkg --print-architecture)
+   Signed-By: /etc/apt/keyrings/docker.asc
+   EOF
+
+   sudo apt update
+   ```
+
+3. 安裝 Docker：
+
+   ```bash
+   sudo apt install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+   ```
+
+4. 讓目前使用者不用 `sudo` 就能執行 Docker，`run.sh` 需要這個權限。`docker` 群組的權限等同 root，只加入信任的帳號：
+
+   ```bash
+   sudo usermod -aG docker $USER
+   ```
+
+5. 登出再登入（Ubuntu 在虛擬機內時請重新開機），然後確認不加 `sudo` 也能執行：
+
+   ```bash
+   docker run --rm hello-world
+   ```
+
+6. 接著照下方「快速開始」操作。
+
 ### Windows
 
 1. 安裝 WSL2 與一個 Linux 發行版（例如 Ubuntu），以及 Docker Desktop。
@@ -66,6 +117,8 @@ edk2-container/
 ```
 
 ## 快速開始
+
+Ubuntu 上還沒有 Docker 的話，請先[安裝](#ubuntu)。
 
 ```bash
 ./run.sh build          # 建立 edk2-dev 映像
@@ -203,7 +256,7 @@ git submodule foreach --recursive 'test "$(git rev-parse --is-shallow-repository
 | `Tool chain [GCC5] is not defined` | 新版 EDK2 已改名為 `GCC`（目前預設） |
 | 改了 `scripts/edk2-build.sh` 沒生效 | 腳本是在建映像時複製進去的，要重跑 `./run.sh build` |
 | `zsh: permission denied: ./run.sh` | 執行權限遺失，執行 `chmod +x run.sh scripts/edk2-build.sh` |
-| 連不上 Docker socket，出現 `permission denied`（Linux） | 目前使用者沒有 Docker 權限，請參考 Docker 的「Linux post-installation steps」 |
+| 連不上 Docker socket，出現 `permission denied`（Linux） | 目前使用者沒有 Docker 權限，請照 [Ubuntu](#ubuntu) 的步驟 4、5 操作 |
 | 換過基礎映像後出現 `No rule to make target '/usr/lib/gcc/.../include/stddef.h'` | 舊編譯器留下的檔案。執行 `./run.sh shell`，再執行 `make -C /work/edk2/BaseTools clean && rm -rf /work/edk2/Build` |
 | clone / build 在掛載目錄出現權限或檔名錯誤 | macOS 檔案系統不分大小寫且透過共享掛載，可改把原始碼放在容器內部 |
 
