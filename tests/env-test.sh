@@ -19,7 +19,7 @@ skip() { echo "SKIP  $1（$2）"; SKIP=$((SKIP+1)); }
 FFA_DIR=/work/ffa/$BUILD_TYPE
 
 echo "== 1. 映像內的工具 =="
-for t in gcc aarch64-linux-gnu-gcc iasl python3 git make qemu-system-aarch64 edk2-qemu; do
+for t in gcc aarch64-linux-gnu-gcc iasl python3 git make qemu-system-aarch64 edk2-qemu gn ninja /usr/lib/llvm-22/bin/clang; do
   if command -v "$t" >/dev/null; then ok "工具存在：$t"
   else bad "工具存在：$t" "EDK2 build 或 QEMU 測試需要它；缺少代表 Containerfile 套件清單被改壞或映像沒重建"; fi
 done
@@ -75,7 +75,7 @@ else bad "存在：$FD" "這是交付的韌體映像；不存在代表 build 失
 
 echo "== 6. QEMU 開機並執行 FF-A 測試 =="
 # 用 ./run.sh qemu 相同的 edk2-qemu 開機，由 startup.nsh 執行測試程式並關機，所以也驗證了該指令。
-# 為什麼重要：FF-A 需要 TF-A、Secure Partition、manifest 與 EDK2 全部接對才會通。
+# 為什麼重要：FF-A 需要 TF-A、Hafnium、Secure Partition、manifest 與 EDK2 全部接對才會通。
 # 測試程式只在查到版本、用 UUID 找到 partition、且收到它處理過的回應時才印出 PASS 標記。
 # FfaTest.efi 直接發 SMC，並確認韌體已初始化 ArmFfaLib，所以必須最先執行；它會暫時換掉韌體的 buffer，
 # 接著執行的 FfaLibTest 也驗證了它有換回；
@@ -97,6 +97,9 @@ else
     ok "開機到 UEFI Shell 並通過 FF-A 測試"
     [ $rc -eq 124 ] && echo "      注意：已看到標記，但 QEMU 沒有自行關機（reset -s 未生效），被 timeout 結束"
   else bad "開機到 UEFI Shell 並通過 FF-A 測試" "能編譯不代表能開機；這是韌體真正可用的最低證明" "${QEMU_TIMEOUT}s 內沒看到 $MARKER（rc=$rc），見 $LOG"; fi
+  # 上面的測試不管 SPMC 是哪一個都會通過，所以另外確認
+  if grep -aq "Initializing Hafnium (SPMC)" "$LOG"; then ok "SPMC 是 Hafnium（S-EL2）"
+  else bad "SPMC 是 Hafnium（S-EL2）" "多個 Secure Partition 等功能要靠它；若退回 TF-A 內建的 SPMC，其他測試仍會通過，不會發現" "見 $LOG"; fi
   for m in FfaLibTest:應用程式 "FfaLibTestDxe:DXE driver"; do
     if grep -aq "${m%%:*}: FFA_LIB_TEST_PASS" "$LOG"; then ok "ArmFfaLib 可用於 ${m#*:}（${m%%:*}.efi）"
     else bad "ArmFfaLib 可用於 ${m#*:}（${m%%:*}.efi）" "ArmFfaLib 需要平台提供 PCD 並由常駐 driver 初始化；少了任何一項，使用它的程式都不能運作" "見 $LOG"; fi

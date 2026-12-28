@@ -80,20 +80,11 @@ FfaDirectMsg2Entry (
     }
   }
 
-  // 訊息仍會送達，由 Secure Partition 比對 UUID 後在 x4 回報不支援
-  // Arg0 不能是 0：反相後等於 NOT_SUPPORTED（-1），會分不出 UUID 有沒有被檢查
+  // Hafnium 會檢查 UUID，不屬於這個 partition 的訊息不會送達
   ZeroMem (&Msg, sizeof (Msg));
-  Msg.Arg0 = PATTERN;
-  Status   = ArmFfaLibMsgSendDirectReq2 (Sp.PartitionId, &mUnknownGuid, &Msg);
-  if (EFI_ERROR (Status)) {
-    Print (L"ArmFfaLibMsgSendDirectReq2: %r\n", Status);
-    goto Done;
-  }
-
-  Print (L"Unknown service reply: x4=%ld\n", (INT64)Msg.Arg0);
-  if ((INT64)Msg.Arg0 != ARM_FFA_RET_NOT_SUPPORTED) {
-    Status = EFI_DEVICE_ERROR;
-  }
+  Status = ArmFfaLibMsgSendDirectReq2 (Sp.PartitionId, &mUnknownGuid, &Msg);
+  Print (L"Unknown service: %r\n", Status);
+  Status = (Status == EFI_INVALID_PARAMETER) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
 
 Done:
   Print (EFI_ERROR (Status) ? L"FFA_DIRECT_MSG2_FAIL\n" : L"FFA_DIRECT_MSG2_PASS\n");

@@ -1,0 +1,62 @@
+/*
+ * Hafnium（S-EL2 的 SPMC）的 manifest：說明記憶體、CPU 與要啟動的 Secure Partition。
+ *
+ * SPDX-License-Identifier: MIT
+ */
+/dts-v1/;
+
+/ {
+	compatible = "arm,ffa-core-manifest-1.0";
+	#address-cells = <2>;
+	#size-cells = <2>;
+
+	/* TF-A 的 SPMD 讀取這一節。位址是 TF-A qemu 平台載入 BL32 的位置，也是 Hafnium 編譯時固定的位址 */
+	attribute {
+		spmc_id = <0x8000>;
+		maj_ver = <0x1>;
+		min_ver = <0x2>;
+		exec_state = <0x0>;	/* AArch64 */
+		load_address = <0x0 0x0e100000>;
+		entrypoint = <0x0 0x0e100000>;
+		binary_size = <0x200000>;
+	};
+
+	hypervisor {
+		compatible = "hafnium,hafnium";
+		/* vm1 的 partition ID 是 0x8001，之後依序遞增 */
+		vm1 {
+			is_ffa_partition;
+			debug_name = "ffa-test-sp";
+			load_address = <0x0e400000>;	/* 與 tb-fw-config.dts、ffa-test-sp.dts 相同 */
+			vcpu_count = <8>;		/* 與 ffa-test-sp.dts 的 execution-ctx-count 相同 */
+			mem_size = <0x100000>;
+		};
+	};
+
+	/* Hafnium 的 QEMU 版最多 8 個 CPU。它要求開機核心之後的節點由大到小排列 */
+	cpus {
+		#address-cells = <2>;
+		#size-cells = <0>;
+
+		cpu@0 { device_type = "cpu"; reg = <0x0 0x0>; };
+		cpu@7 { device_type = "cpu"; reg = <0x0 0x7>; };
+		cpu@6 { device_type = "cpu"; reg = <0x0 0x6>; };
+		cpu@5 { device_type = "cpu"; reg = <0x0 0x5>; };
+		cpu@4 { device_type = "cpu"; reg = <0x0 0x4>; };
+		cpu@3 { device_type = "cpu"; reg = <0x0 0x3>; };
+		cpu@2 { device_type = "cpu"; reg = <0x0 0x2>; };
+		cpu@1 { device_type = "cpu"; reg = <0x0 0x1>; };
+	};
+
+	/* 可分給 Secure Partition 的安全世界記憶體 */
+	memory@e400000 {
+		device_type = "memory";
+		reg = <0x0 0x0e400000 0x0 0x00c00000>;
+	};
+
+	/* 非安全世界的 RAM，範圍與 TF-A qemu 平台的 NS_DRAM0 相同 */
+	memory@40000000 {
+		device_type = "ns-memory";
+		reg = <0x0 0x40000000 0x0 0xc0000000>;
+	};
+};

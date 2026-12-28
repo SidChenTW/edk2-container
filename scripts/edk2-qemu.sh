@@ -22,5 +22,6 @@ done
 mkdir -p "$ESP_DIR/EFI/BOOT"
 cp "$SHELL_EFI" "$ESP_DIR/EFI/BOOT/BOOTAA64.EFI"
 cp "$FFA_DIR"/Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2}.efi "$ESP_DIR/"
-exec qemu-system-aarch64 -M virt,secure=on -cpu cortex-a57 -m 1024 -bios "$FD" -nographic -net none \
+# Hafnium 需要 S-EL2（virtualization=on 與支援的 CPU）、GICv3 與 MTE；CPU 最多 8 個
+exec qemu-system-aarch64 -M virt,secure=on,virtualization=on,gic-version=3,mte=on -cpu neoverse-n2 -m 1024 -bios "$FD" -nographic -net none \
   -drive if=none,id=esp,format=raw,file=fat:rw:"$ESP_DIR" -device virtio-blk-pci,drive=esp
