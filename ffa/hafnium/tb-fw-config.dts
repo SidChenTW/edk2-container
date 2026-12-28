@@ -13,5 +13,10 @@
 			uuid = "a212a92e-212f-44d5-ae91-1e171d97b8d5";	/* 與 ffa-test-sp.dts 相同 */
 			load-address = <0x0e400000>;
 		};
+
+		ffa-test-sp2 {
+			uuid = "5c0b1f0e-8a3d-4b52-9f64-2d7e6ac1b093";	/* 與 ffa-test-sp2.dts 相同 */
+			load-address = <0x0e600000>;
+		};
 	};
 };

@@ -79,6 +79,15 @@ set +u; source edksetup.sh; set -u
 # GCC_AARCH64_PREFIX 由 Containerfile 的 ENV 設定
 export ${TOOLCHAIN}_AARCH64_PREFIX=aarch64-linux-gnu-   # 舊版 GCC5 相容
 
+# 編譯測試用 Secure Partition。用法: build_sp <名稱> <載入位址>（與 <名稱>.dts 的 load-address 相同）
+# Secure Partition 沒有 C 函式庫；不用浮點暫存器，因為 TF-A 預設不會替它保存
+build_sp() {
+  aarch64-linux-gnu-gcc -O2 -Wall -Werror -ffreestanding -mgeneral-regs-only -mstrict-align -fno-stack-protector -fno-pie \
+    -nostdlib -static -DSP_BASE="$2" -Wl,--defsym=SP_BASE="$2" -Wl,--build-id=none -T "$FFA_SRC/sp/ffa-test-sp.ld" \
+    -o "$out/$1.elf" "$FFA_SRC/sp/ffa-test-sp.S" "$FFA_SRC/sp/ffa-test-sp-mem.c"
+  aarch64-linux-gnu-objcopy -O binary "$out/$1.elf" "$out/$1.bin"
+}
+
 # AARCH64 加上 FF-A：TF-A + Hafnium（S-EL2 SPMC）+ 測試用 Secure Partition + 未修改的 EDK2。
 # TF-A 會把 EDK2 載入 RAM 執行，所以用可重定位的 ArmVirtQemuKernel，不是從 flash 執行的 ArmVirtQemu
 build_aarch64_ffa() {
@@ -111,14 +120,12 @@ build_aarch64_ffa() {
     build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p FfaTestPkg/FfaTestPkg.dsc
 
   mkdir -p "$out"
-  # Secure Partition 沒有 C 函式庫；不用浮點暫存器，因為 TF-A 預設不會替它保存
-  aarch64-linux-gnu-gcc -O2 -Wall -Werror -ffreestanding -mgeneral-regs-only -mstrict-align -fno-stack-protector -fno-pie \
-    -nostdlib -static -Wl,--build-id=none -T "$FFA_SRC/sp/ffa-test-sp.ld" \
-    -o "$out/ffa-test-sp.elf" "$FFA_SRC/sp/ffa-test-sp.S" "$FFA_SRC/sp/ffa-test-sp-mem.c"
-  aarch64-linux-gnu-objcopy -O binary "$out/ffa-test-sp.elf" "$out/ffa-test-sp.bin"
+  build_sp ffa-test-sp 0x0e400000
+  build_sp ffa-test-sp2 0x0e600000
 
-  printf '{ "ffa-test-sp": { "image": "%s", "pm": "%s" } }\n' \
-    "$out/ffa-test-sp.bin" "$FFA_SRC/sp/ffa-test-sp.dts" > "$out/sp-layout.json"
+  printf '{ "ffa-test-sp": { "image": "%s", "pm": "%s" }, "ffa-test-sp2": { "image": "%s", "pm": "%s" } }\n' \
+    "$out/ffa-test-sp.bin" "$FFA_SRC/sp/ffa-test-sp.dts" \
+    "$out/ffa-test-sp2.bin" "$FFA_SRC/sp/ffa-test-sp2.dts" > "$out/sp-layout.json"
 
   # Hafnium 會使用 PAuth、MTE 與 SVE，TF-A 沒有開放的話，它執行到時會當掉。
   # host-poetry 設為空：TF-A 預設用 poetry 準備 Python 套件，這裡改用映像內的 venv
@@ -132,7 +139,7 @@ build_aarch64_ffa() {
     BL33="$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd" \
     all fip
   cp "$out/tf-a/qemu/${BUILD_TYPE,,}/qemu_fw.bios" "$out/QEMU_FFA.fd"
-  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2}.efi "$out/"
+  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp}.efi "$out/"
 }
 
 build_aarch64_ffa

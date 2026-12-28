@@ -1,0 +1,24 @@
+/*
+ * 第二個測試用 Secure Partition 的 FF-A manifest。程式碼與 ffa-test-sp 相同。
+ * 各欄位的說明見 ffa-test-sp.dts，這裡只註明不同的地方。
+ *
+ * SPDX-License-Identifier: MIT
+ */
+/dts-v1/;
+
+/ {
+	compatible = "arm,ffa-manifest-1.0";
+
+	ffa-version = <0x00010002>;
+	/* 5c0b1f0e-8a3d-4b52-9f64-2d7e6ac1b093，與 tb-fw-config.dts 及 FfaTestSp.h 相同 */
+	uuid = <0x0e1f0b5c 0x524b3d8a 0x7e2d649f 0x93b0c16a>;
+	ns-interrupts-action = <0>;
+	messaging-method = <0x201>;	/* 只接收，不主動傳送 */
+	exception-level = <2>;
+	execution-state = <0>;
+	execution-ctx-count = <1>;	/* 整個系統只有一個執行環境，由所有核心共用；一次只能服務一個核心 */
+	load-address = <0x0e600000>;	/* 與 spmc.dts、tb-fw-config.dts、edk2-build.sh 相同；必須對齊 2 MB */
+	entrypoint-offset = <0x4000>;
+	xlat-granule = <0>;
+	power-management-messages = <0>;
+};

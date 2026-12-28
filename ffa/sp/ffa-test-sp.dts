@@ -10,7 +10,7 @@
 
 	ffa-version = <0x00010002>;	/* v1.2，direct message 2 需要此版本 */
 	/*
-	 * a212a92e-212f-44d5-ae91-1e171d97b8d5，與 ffa-test-sp.S 及 FfaTestPkg 內各程式相同。
+	 * a212a92e-212f-44d5-ae91-1e171d97b8d5，與 tb-fw-config.dts 及 FfaTestPkg 內各程式相同。
 	 * FF-A 以 32 位元暫存器傳遞 UUID，每 4 個 byte 為 little-endian。
 	 */
 	uuid = <0x2ea912a2 0xd5442f21 0x171e91ae 0xd5b8971d>;
@@ -19,7 +19,7 @@
 	 * 要用 FFA_RUN 讓它繼續；測試程式沒有這樣做，之後的呼叫就會一直收到 BUSY。
 	 */
 	ns-interrupts-action = <0>;
-	messaging-method = <0x201>;	/* 接收 direct request（bit 0）與 direct request 2（bit 9） */
+	messaging-method = <0x203>;	/* 接收與傳送 direct request（bit 0、1），接收 direct request 2（bit 9） */
 	exception-level = <2>;		/* S-EL1 */
 	execution-state = <0>;		/* AArch64 */
 	execution-ctx-count = <8>;	/* 必須等於 CPU 數；Hafnium 的 QEMU 版最多 8 個 */

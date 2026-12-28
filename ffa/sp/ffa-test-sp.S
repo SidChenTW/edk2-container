@@ -1,22 +1,30 @@
 /*
- * 測試用 FF-A Secure Partition（S-EL1），由 Hafnium 啟動。
+ * 測試用 FF-A Secure Partition（S-EL1），由 Hafnium 啟動。同一份程式碼編成兩個 Secure Partition，
+ * 差別只有載入位址 SP_BASE（由 edk2-build.sh 指定）與各自的 manifest。
  * - 一般的 direct message：把 x3 反相、其餘 payload 原樣送回，讓呼叫端確認訊息真的經過安全世界。
  *   只用暫存器、不碰記憶體，所以多核心可共用同一份程式碼。
  * - x4 = SP_CMD_MEM_INVERT：x3 是共享記憶體的 handle，交給 ffa-test-sp-mem.c 處理，x3 送回結果。
  *   只有開機核心設定了 stack 與 MMU，其他核心會回 NOT_SUPPORTED。
+ * - x4 = SP_CMD_GET_ID：x3 送回自己的 partition ID（向 Hafnium 查詢），x4 送回傳送端的 ID。
+ * - x4 = SP_CMD_RELAY：由自己傳送 SP_CMD_GET_ID 給 x3 指定的 Secure Partition，把它的 x3、x4 送回。
  * - Direct message 2（FF-A 1.2）：把 payload x4-x17 全部反相送回。x2、x3 是服務的 UUID，
  *   Hafnium 會拒絕不屬於這個 partition 的 UUID；這裡只有一個服務，所以不用再比對。
  *
  * SPDX-License-Identifier: MIT
  */
 
+#define FFA_ERROR                 0x60        /* 功能編號 */
+#define FFA_ID_GET                0x84000069
 #define FFA_MSG_WAIT              0x8400006B
 #define FFA_MSG_SEND_DIRECT_REQ   0x6F        /* 功能編號，SMC32 與 SMC64 共用 */
 #define FFA_MSG_SEND_DIRECT_REQ2  0x8D        /* 功能編號，只有 SMC64 */
 #define FFA_SECONDARY_EP_REGISTER 0xC4000087
 #define FFA_NOT_SUPPORTED         -1
 
-#define SP_CMD_MEM_INVERT         0x4D454D31  /* 與 FfaMemShare.c 相同 */
+/* 與 FfaTestSp.h 相同 */
+#define SP_CMD_MEM_INVERT         0x4D454D31
+#define SP_CMD_GET_ID             0x49444731
+#define SP_CMD_RELAY              0x524C5931
 
 /* 位址對應：虛擬位址等於實體位址，皆為 Normal、write-back、inner shareable */
 #define PT_TABLE    0x3
@@ -79,6 +87,12 @@ message:
 	ldr	x8, =SP_CMD_MEM_INVERT
 	cmp	x4, x8
 	b.eq	mem_command
+	ldr	x8, =SP_CMD_GET_ID
+	cmp	x4, x8
+	b.eq	id_command
+	ldr	x8, =SP_CMD_RELAY
+	cmp	x4, x8
+	b.eq	relay_command
 
 	mvn	x3, x3
 respond:
@@ -105,6 +119,7 @@ mem_command:
 	mov	w20, w1
 	mov	x0, x3                  /* handle */
 	and	w1, w1, #0xffff         /* 對調後，低 16 位元是傳送端 ID */
+	lsr	w2, w20, #16            /* 自己的 ID */
 	bl	mem_invert
 	sxtw	x3, w0
 	mov	w0, w19
@@ -118,6 +133,48 @@ mem_command:
 	mov	x7, xzr
 	b	respond
 
+id_command:
+	mov	w19, w0
+	mov	w20, w1
+	ldr	x0, =FFA_ID_GET
+	mov	x1, xzr
+	mov	x2, xzr
+	mov	x3, xzr
+	mov	x4, xzr
+	mov	x5, xzr
+	mov	x6, xzr
+	mov	x7, xzr
+	smc	#0
+	and	x3, x2, #0xffff
+	and	x4, x20, #0xffff        /* 對調後，低 16 位元是傳送端 ID */
+	b	relay_done
+
+relay_command:
+	mov	w19, w0
+	mov	w20, w1
+	sub	w0, w0, #1              /* 與收到的 DIRECT_REQ 相同 */
+	bfxil	w1, w3, #0, #16         /* 傳送端是自己，目的是 x3 */
+	mov	x2, xzr
+	mov	x3, xzr
+	ldr	x4, =SP_CMD_GET_ID
+	mov	x5, xzr
+	mov	x6, xzr
+	mov	x7, xzr
+	smc	#0
+	and	w8, w0, #0xff
+	cmp	w8, #FFA_ERROR
+	b.ne	relay_done
+	sxtw	x3, w2                  /* 對方沒有收到，送回 FF-A 錯誤碼 */
+	mov	x4, xzr
+relay_done:
+	mov	w0, w19
+	mov	w1, w20
+	mov	x2, xzr
+	mov	x5, xzr
+	mov	x6, xzr
+	mov	x7, xzr
+	b	respond
+
 	.section .data, "aw"
 	.balign	4096
 l1_table:                                       /* 每項 1 GB */
@@ -125,8 +182,8 @@ l1_table:                                       /* 每項 1 GB */
 	.quad	0x40000000 + PT_BLOCK + PT_NS + PT_XN   /* QEMU 的 RAM；範圍要與 ffa-test-sp-mem.c 相同 */
 	.balign	4096
 l2_table:                                       /* 每項 2 MB，只對應本程式所在的安全世界記憶體 */
-	.fill	0x0e400000 >> 21, 8, 0
-	.quad	0x0e400000 + PT_BLOCK
+	.fill	SP_BASE >> 21, 8, 0
+	.quad	SP_BASE + PT_BLOCK
 	.balign	4096
 	.space	4096
 stack_top:
