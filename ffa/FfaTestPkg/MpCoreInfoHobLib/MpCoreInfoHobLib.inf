@@ -1,0 +1,32 @@
+## @file
+#  只給 ArmPsciMpServicesDxe 使用的 HobLib：從 device tree 取得 CPU 清單。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = MpCoreInfoHobLib
+  FILE_GUID                      = 27bb1278-2d4a-4a07-a9c9-a0b5e5413474
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = HobLib|DXE_DRIVER
+
+[Sources]
+  MpCoreInfoHobLib.c
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  FdtLib
+  MemoryAllocationLib
+  UefiLib
+
+[Guids]
+  gArmMpCoreInfoGuid
+  gEfiHobListGuid
+  gFdtHobGuid

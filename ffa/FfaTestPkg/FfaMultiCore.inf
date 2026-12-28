@@ -1,0 +1,33 @@
+## @file
+#  驗證多核心同時呼叫 FF-A。執行前要先載入 ArmPsciMpServicesDxe.efi。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaMultiCore
+  FILE_GUID                      = 8e8a79bd-3c70-4518-bfed-ce6221535e1a
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FfaMultiCoreEntry
+
+[Sources]
+  FfaMultiCore.c
+  FfaTestSp.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  ArmFfaLib
+  BaseLib
+  BaseMemoryLib
+  SynchronizationLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Protocols]
+  gEfiMpServiceProtocolGuid

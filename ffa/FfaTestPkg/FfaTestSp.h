@@ -12,6 +12,8 @@
 #define SP_CMD_MEM_INVERT  0x4D454D31           // 把共享記憶體的內容反相
 #define SP_CMD_GET_ID      0x49444731           // 送回自己與傳送端的 partition ID
 #define SP_CMD_RELAY       0x524C5931           // 傳送 SP_CMD_GET_ID 給另一個 Secure Partition
+#define SP_CMD_HOLD        0x484F4C31           // 停在 Secure Partition 內，直到被放行（回 1）或逾時（回 0）
+#define SP_CMD_RELEASE     0x52454C31           // 放行停在 SP_CMD_HOLD 的核心
 
 // ffa-test-sp.dts 的 uuid
 #define FFA_TEST_SP_GUID \
