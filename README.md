@@ -14,9 +14,9 @@ CI runs `./run.sh test` (26 checks, including a QEMU boot and the FF-A test) on 
 
 | Host | Docker | Podman |
 |---|---|---|
-| Linux x86_64 | `DEBUG` | `RELEASE` |
-| Linux arm64 | `DEBUG` | `RELEASE` |
-| Windows x86_64 (Docker/Podman inside WSL2 Ubuntu 26.04) | `DEBUG` | `RELEASE` |
+| Linux x86_64 | `DEBUG`, `RELEASE` | `DEBUG`, `RELEASE` |
+| Linux arm64 | `DEBUG`, `RELEASE` | `DEBUG`, `RELEASE` |
+| Windows x86_64 (Docker/Podman inside WSL2 Ubuntu 26.04) | `DEBUG`, `RELEASE` | `DEBUG`, `RELEASE` |
 
 Not verified yet: Docker/Podman on macOS, and Docker Desktop on Windows.
 
