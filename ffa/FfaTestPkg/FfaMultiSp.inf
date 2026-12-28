@@ -1,0 +1,30 @@
+## @file
+#  驗證多個 Secure Partition：各自可定址、彼此隔離。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaMultiSp
+  FILE_GUID                      = 10f52a04-455a-4820-b92c-a3d7265b5c3e
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FfaMultiSpEntry
+
+[Sources]
+  FfaMultiSp.c
+  FfaTestSp.c
+  FfaTestSp.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+
+[LibraryClasses]
+  ArmFfaLib
+  ArmFfaMemMgmtLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiLib

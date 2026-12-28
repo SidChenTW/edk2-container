@@ -15,7 +15,6 @@
 
 #define FFA_INVALID_PARAMETERS  -2
 
-#define SP_ID                   0x8001          /* spmc.dts 的 vm1 */
 #define PAGE_SIZE               4096
 
 /* ffa-test-sp.S 的 l1_table 對應的非安全世界記憶體 */
@@ -122,7 +121,7 @@ static int invert_region(void)
 }
 
 /* 處理 SP_CMD_MEM_INVERT。成功回傳 0，否則回傳 FF-A 錯誤碼 */
-int mem_invert(uint64_t handle, uint16_t sender_id)
+int mem_invert(uint64_t handle, uint16_t sender_id, uint16_t my_id)
 {
 	struct mem_transaction *mem = (void *)tx;
 	struct mem_receiver *receiver = (void *)(mem + 1);
@@ -141,7 +140,7 @@ int mem_invert(uint64_t handle, uint16_t sender_id)
 		.receiver_offset = sizeof(*mem),
 	};
 	*receiver = (struct mem_receiver) {
-		.id = SP_ID,
+		.id = my_id,
 		.permissions = MEM_PERM_RW,
 	};
 	if (ffa_call(FFA_MEM_RETRIEVE_REQ, size, size, 0) != FFA_MEM_RETRIEVE_RESP)
@@ -155,7 +154,7 @@ int mem_invert(uint64_t handle, uint16_t sender_id)
 	*relinquish = (struct mem_relinquish) {
 		.handle = handle,
 		.endpoint_count = 1,
-		.endpoint = { SP_ID },
+		.endpoint = { my_id },
 	};
 	if (ffa_call(FFA_MEM_RELINQUISH, 0, 0, 0) == FFA_ERROR)
 		return FFA_INVALID_PARAMETERS;
