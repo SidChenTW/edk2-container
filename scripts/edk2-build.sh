@@ -128,14 +128,14 @@ build_aarch64_ffa() {
     "$out/ffa-test-sp2.bin" "$FFA_SRC/sp/ffa-test-sp2.dts" > "$out/sp-layout.json"
 
   # Hafnium 會使用 PAuth、MTE 與 SVE，TF-A 沒有開放的話，它執行到時會當掉。
-  # BRANCH_PROTECTION=4 是只用 BTI。TF-A 自己使用 PAuth（設為 1）的話，QEMU 上的核心關機後再啟動會在 EL3 當掉：
-  # QEMU 平台的 CPU_OFF 不會重置核心，再啟動時 PAuth 仍開著，pauth_init() 換掉金鑰後就無法返回。
-  # 這時 CTX_INCLUDE_PAUTH_REGS 只能設為 1，因為設為 2 時 TF-A v2.16.0 會連結失敗
+  # PROGRAMMABLE_RESET_ADDRESS=1 讓核心每次啟動都重設 SCTLR_EL3。QEMU 平台的 CPU_OFF 不會重置核心，只是等待再次啟動；
+  # 少了它，TF-A 的 PAuth 在再次啟動時仍開著，pauth_init() 換掉金鑰後，用舊金鑰簽的返回位址會驗證失敗，在 EL3 當掉
   # host-poetry 設為空：TF-A 預設用 poetry 準備 Python 套件，這裡改用映像內的 venv
   make -C "$TFA_DIR" -j"$JOBS" CROSS_COMPILE=aarch64-linux-gnu- PLAT=qemu DEBUG="$debug" BUILD_BASE="$out/tf-a" \
     host-poetry= PYTHON=/opt/tf-a-venv/bin/python3 \
     SPD=spmd SPMD_SPM_AT_SEL2=1 QEMU_USE_GIC_DRIVER=QEMU_GICV3 \
-    BRANCH_PROTECTION=4 CTX_INCLUDE_PAUTH_REGS=1 ENABLE_FEAT_MTE2=2 ENABLE_SVE_FOR_SWD=1 \
+    BRANCH_PROTECTION=1 CTX_INCLUDE_PAUTH_REGS=2 PROGRAMMABLE_RESET_ADDRESS=1 \
+    ENABLE_FEAT_MTE2=2 ENABLE_SVE_FOR_SWD=1 \
     BL32="$HAFNIUM_DIR/out/reference/secure_qemu_aarch64_clang/hafnium.bin" \
     QEMU_TOS_FW_CONFIG_DTS="$FFA_SRC/hafnium/spmc.dts" QEMU_TB_FW_CONFIG_DTS="$FFA_SRC/hafnium/tb-fw-config.dts" \
     SP_LAYOUT_FILE="$out/sp-layout.json" \
