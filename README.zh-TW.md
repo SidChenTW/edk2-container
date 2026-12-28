@@ -14,9 +14,9 @@
 
 | 主機 | Docker | Podman |
 |---|---|---|
-| Linux x86_64 | `DEBUG` | `RELEASE` |
-| Linux arm64 | `DEBUG` | `RELEASE` |
-| Windows x86_64（WSL2 Ubuntu 26.04 內的 Docker／Podman） | `DEBUG` | `RELEASE` |
+| Linux x86_64 | `DEBUG`、`RELEASE` | `DEBUG`、`RELEASE` |
+| Linux arm64 | `DEBUG`、`RELEASE` | `DEBUG`、`RELEASE` |
+| Windows x86_64（WSL2 Ubuntu 26.04 內的 Docker／Podman） | `DEBUG`、`RELEASE` | `DEBUG`、`RELEASE` |
 
 尚未驗證：macOS 上的 Docker／Podman、Windows 上的 Docker Desktop。
 
