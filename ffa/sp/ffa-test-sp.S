@@ -43,6 +43,7 @@
 /* 兩個 Secure Partition 的載入位址，與 ffa-test-sp.dts、ffa-test-sp2.dts 相同 */
 #define SP1_BASE    0x0e400000
 #define SP2_BASE    0x0e600000
+#define FLASH_BASE  0x03e00000              /* StandaloneMM 存放 UEFI 變數的 flash 在這 2 MB 內 */
 
 /* 位址對應：虛擬位址等於實體位址，皆為 Normal、write-back、inner shareable */
 #define PT_TABLE    0x3
@@ -314,8 +315,10 @@ l1_table:                                       /* 每項 1 GB */
 	.quad	l2_table + PT_TABLE
 	.quad	0x40000000 + PT_BLOCK + PT_NS + PT_XN   /* QEMU 的 RAM；範圍要與 ffa-test-sp-mem.c 相同 */
 	.balign	4096
-l2_table:                                       /* 每項 2 MB。兩個 Secure Partition 的記憶體都對應，才能測試直接存取對方時由 Hafnium 擋下 */
-	.fill	SP1_BASE >> 21, 8, 0
+l2_table:                                       /* 每項 2 MB。兩個 Secure Partition 的記憶體與變數的 flash 都對應，才能測試直接存取時由 Hafnium 擋下 */
+	.fill	FLASH_BASE >> 21, 8, 0
+	.quad	FLASH_BASE + PT_BLOCK + PT_XN
+	.fill	((SP1_BASE - FLASH_BASE) >> 21) - 1, 8, 0
 	.quad	SP1_BASE + PT_BLOCK
 	.quad	SP2_BASE + PT_BLOCK
 	.balign	4096

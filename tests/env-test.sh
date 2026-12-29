@@ -84,6 +84,8 @@ MARKER=FFA_TEST_PASS
 SHELL_EFI=$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi
 ESP=$LOG_DIR/esp-aarch64-ffa
 LOG=$LOG_DIR/qemu-aarch64-ffa.log
+LOG2=$LOG_DIR/qemu-second-boot.log
+FLASH=$LOG_DIR/flash.img
 if [ "${SKIP_QEMU:-0}" = 1 ]; then skip "FF-A 開機與通訊" "SKIP_QEMU=1"
 elif [ ! -s "$FD" ]; then skip "FF-A 開機與通訊" "韌體不存在，見上一節"
 elif [ ! -s "$SHELL_EFI" ]; then bad "Shell.efi 存在" "開機測試要用它當開機程式；BUILD_SHELL 可能被關掉" "$SHELL_EFI"
@@ -91,8 +93,10 @@ else
   rm -rf "$ESP"; mkdir -p "$ESP"
   printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' fs0:FfaMemShare.efi fs0:FfaDirectMsg2.efi fs0:FfaMultiSp.efi \
     'load fs0:ArmPsciMpServicesDxe.efi' fs0:FfaMultiCore.efi \
-    'load fs0:ArmMmCommunication.efi' fs0:FfaStmmTest.efi 'reset -s' > "$ESP/startup.nsh"
-  ESP_DIR=$ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
+    fs0:FfaStmmTest.efi fs0:FfaVariableTest.efi 'reset -s' > "$ESP/startup.nsh"
+  # 測試用自己的 flash，每次都從空的開始，不動使用者的變數
+  rm -f "$FLASH"
+  ESP_DIR=$ESP FLASH_IMG=$FLASH timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
     </dev/null >"$LOG" 2>&1
   rc=$?
   if grep -aq "$MARKER" "$LOG"; then
@@ -116,6 +120,16 @@ else
   else bad "多核心同時呼叫 FF-A（FfaMultiCore.efi）" "作業系統會從每個核心呼叫；若回覆混到或執行環境沒有分開，只用一個核心測試不會發現" "見 $LOG"; fi
   if grep -aq "FFA_STMM_PASS" "$LOG"; then ok "UEFI 呼叫 StandaloneMM 內的 MM driver（FfaStmmTest.efi）"
   else bad "UEFI 呼叫 StandaloneMM 內的 MM driver（FfaStmmTest.efi）" "StandaloneMM 的映像、HOB list、共用緩衝區位址分別由 EDK2、TF-A、manifest 提供，任何一處不一致都不會通；範例確認資料真的由 MM driver 處理過，且它能在請求之間保留狀態；不合法的呼叫也要返回，否則非安全世界的任何程式都能讓核心永遠停住" "見 $LOG"; fi
+  if grep -aq "FFA_VARIABLE_PASS" "$LOG"; then ok "UEFI 變數由 StandaloneMM 處理（FfaVariableTest.efi）"
+  else bad "UEFI 變數由 StandaloneMM 處理（FfaVariableTest.efi）" "變數含有開機順序等設定；要由安全世界檢查每次寫入，而且 UEFI 不能略過它直接改 flash，否則檢查沒有意義" "見 $LOG"; fi
+
+  # QEMU 已經結束，再開機一次，才能確認變數真的寫進 flash，而不是只留在記憶體
+  printf '%s\r\n' fs0:FfaVariableTest.efi 'reset -s' > "$ESP/startup.nsh"
+  ESP_DIR=$ESP FLASH_IMG=$FLASH timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
+    </dev/null >"$LOG2" 2>&1
+  if grep -aq "Previous runs recorded in the variable: 0" "$LOG" && grep -aq "Previous runs recorded in the variable: 1" "$LOG2" \
+     && grep -aq "FFA_VARIABLE_PASS" "$LOG2"; then ok "UEFI 變數在重開機後保留"
+  else bad "UEFI 變數在重開機後保留" "開機選項等設定存在非揮發變數；沒有寫進 flash 的話，每次開機都會遺失，但同一次開機內的測試仍會通過" "見 $LOG2"; fi
 fi
 
 echo "== 7. 圖形視窗（./run.sh gui）=="
@@ -127,7 +141,7 @@ if [ "${SKIP_QEMU:-0}" = 1 ]; then skip "圖形視窗" "SKIP_QEMU=1"
 elif [ ! -s "$FD" ] || [ ! -s "$SHELL_EFI" ]; then skip "圖形視窗" "韌體不存在，見第 5 節"
 else
   rm -rf "$GUI_ESP" "$GUI_LOG" "$GUI_OUT"
-  QEMU_GUI=1 QEMU_LOG=$GUI_LOG ESP_DIR=$GUI_ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
+  QEMU_GUI=1 QEMU_LOG=$GUI_LOG ESP_DIR=$GUI_ESP FLASH_IMG=$FLASH timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
     </dev/null >>"$GUI_OUT" 2>&1 &
   gui=$!
   until grep -aq "Shell>" "$GUI_LOG" 2>/dev/null || ! kill -0 $gui 2>/dev/null; do sleep 1; done

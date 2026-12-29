@@ -6,6 +6,7 @@
   3. 記憶體只分享給其中一個時，另一個即使知道 handle 也不能取得。兩個方向都測。
   4. 請第一個傳訊息給第二個，確認 Secure Partition 之間能通訊。
   5. 請其中一個不經 FF-A，直接讀寫另一個的記憶體，確認被 Hafnium 擋下。兩個方向都測。
+  6. 請兩者直接讀寫 StandaloneMM 存放 UEFI 變數的 flash，確認被 Hafnium 擋下。
 
   SPDX-License-Identifier: MIT
 **/
@@ -23,6 +24,9 @@
 
 #define SP_COUNT  2
 #define PATTERN   0x1122334455667788
+
+// StandaloneMM 存放 UEFI 變數的 flash，與 ffa/sp/stmm.dts 的 variable_flash 相同
+#define VARIABLE_FLASH_BASE  0x03f40000
 
 // ESR_EL1 的欄位
 #define ESR_EC(Esr)            (((Esr) >> 26) & 0x3F)
@@ -360,6 +364,7 @@ FfaMultiSpEntry (
   UINT16      MyId;
   UINT16      SpId[SP_COUNT];
   UINT64      *Buffer;
+  UINT64      Value;
   UINTN       Index;
 
   Buffer = NULL;
@@ -408,6 +413,20 @@ FfaMultiSpEntry (
 
   for (Index = 0; Index < SP_COUNT; Index++) {
     Status = CheckDirectAccess (SpId[Index], SpId[1 - Index]);
+    if (EFI_ERROR (Status)) {
+      goto Done;
+    }
+  }
+
+  // 只測被擋下的一方；StandaloneMM 自己能存取，由 FfaVariableTest 證明
+  Print (L"Direct access to the UEFI variable flash\n");
+  for (Index = 0; Index < SP_COUNT; Index++) {
+    Value  = 0;
+    Status = CheckAccess (SpId[Index], SP_CMD_READ, VARIABLE_FLASH_BASE, TRUE, &Value);
+    if (!EFI_ERROR (Status)) {
+      Status = CheckAccess (SpId[Index], SP_CMD_WRITE, VARIABLE_FLASH_BASE, TRUE, &Value);
+    }
+
     if (EFI_ERROR (Status)) {
       goto Done;
     }

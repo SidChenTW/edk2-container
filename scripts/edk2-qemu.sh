@@ -12,9 +12,10 @@ TOOLCHAIN=${TOOLCHAIN:-GCC}
 ESP_DIR=${ESP_DIR:-/work/esp}   # 內容會成為 UEFI 內的 fs0:
 FFA_DIR=/work/ffa/$BUILD_TYPE
 FD=$FFA_DIR/QEMU_FFA.fd
+FLASH_IMG=${FLASH_IMG:-$FFA_DIR/flash.img}   # 安全 flash：開頭是韌體，最後是 UEFI 變數，重開機後保留
 SHELL_EFI=$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/Shell.efi
 
-for f in "$FD" "$FFA_DIR"/{Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp,MultiCore,StmmTest},ArmPsciMpServicesDxe,ArmMmCommunication}.efi "$SHELL_EFI"; do
+for f in "$FD" "$FFA_DIR"/{Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp,MultiCore,StmmTest,VariableTest},ArmPsciMpServicesDxe}.efi "$SHELL_EFI"; do
   if [ ! -s "$f" ]; then echo "錯誤：找不到 $f，請先執行 ./run.sh make aarch64-ffa $BUILD_TYPE" >&2; exit 1; fi
 done
 
@@ -22,7 +23,11 @@ done
 # 所以用 QEMU 虛擬 FAT 磁碟，把 build 出來的 Shell.efi 放成可移除媒體的預設開機檔
 mkdir -p "$ESP_DIR/EFI/BOOT"
 cp "$SHELL_EFI" "$ESP_DIR/EFI/BOOT/BOOTAA64.EFI"
-cp "$FFA_DIR"/{Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp,MultiCore,StmmTest},ArmPsciMpServicesDxe,ArmMmCommunication}.efi "$ESP_DIR/"
+cp "$FFA_DIR"/{Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp,MultiCore,StmmTest,VariableTest},ArmPsciMpServicesDxe}.efi "$ESP_DIR/"
+
+# QEMU 要求映像與 flash 一樣是 64 MB（稀疏檔，不會真的佔用）。每次都更新韌體，不動後面的變數
+truncate -s 64M "$FLASH_IMG"
+dd if="$FD" of="$FLASH_IMG" conv=notrunc status=none
 
 if [ "${QEMU_GUI:-0}" = 1 ]; then
   LOG=${QEMU_LOG:-/work/qemu.log}
@@ -43,5 +48,6 @@ else
 fi
 
 # Hafnium 需要 S-EL2（virtualization=on 與支援的 CPU）、GICv3 與 MTE；CPU 最多 8 個，這裡用 4 個
-exec qemu-system-aarch64 -M virt,secure=on,virtualization=on,gic-version=3,mte=on -cpu neoverse-n2 -smp 4 -m 1024 -bios "$FD" "${CONSOLE[@]}" -net none \
+exec qemu-system-aarch64 -M virt,secure=on,virtualization=on,gic-version=3,mte=on -cpu neoverse-n2 -smp 4 -m 1024 "${CONSOLE[@]}" -net none \
+  -drive if=pflash,unit=0,format=raw,file="$FLASH_IMG" \
   -drive if=none,id=esp,format=raw,file=fat:rw:"$ESP_DIR" -device virtio-blk-pci,drive=esp

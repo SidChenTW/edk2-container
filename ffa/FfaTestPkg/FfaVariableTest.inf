@@ -1,0 +1,39 @@
+## @file
+#  驗證由 StandaloneMM 處理的 UEFI 變數。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaVariableTest
+  FILE_GUID                      = c3f58e07-91ab-4d26-8e74-5b0a6fd2391c
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FfaVariableTestEntry
+
+[Sources]
+  FfaVariableTest.c
+
+[Packages]
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DxeServicesTableLib
+  IoLib
+  MemoryAllocationLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+  UefiRuntimeServicesTableLib
+
+[Guids]
+  gEfiGlobalVariableGuid
+
+[Protocols]
+  gEfiCpuArchProtocolGuid
+  gEfiMmCommunication2ProtocolGuid
+  gEfiSmmVariableProtocolGuid

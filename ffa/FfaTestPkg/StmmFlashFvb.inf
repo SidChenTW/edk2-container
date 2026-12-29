@@ -1,0 +1,50 @@
+## @file
+#  StandaloneMM 內的 flash driver，提供存放 UEFI 變數的 flash。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = StmmFlashFvb
+  FILE_GUID                      = 5a1d3c86-7e42-4b19-9c0f-e2b86d47a513
+  MODULE_TYPE                    = MM_STANDALONE
+  VERSION_STRING                 = 1.0
+  PI_SPECIFICATION_VERSION       = 0x00010032
+  ENTRY_POINT                    = StmmFlashFvbEntry
+
+[Sources]
+  StmmFlashFvb.c
+
+[Packages]
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  MmServicesTableLib
+  PcdLib
+  StandaloneMmDriverEntryPoint
+  VirtNorFlashDeviceLib
+
+[Guids]
+  gEdkiiWorkingBlockSignatureGuid
+  gEfiAuthenticatedVariableGuid
+  gEfiSystemNvDataFvGuid
+
+[Protocols]
+  gEfiSmmFirmwareVolumeBlockProtocolGuid
+
+[FixedPcd]
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwSpareBase
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwSpareSize
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwWorkingBase
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageFtwWorkingSize
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableBase
+  gEfiMdeModulePkgTokenSpaceGuid.PcdFlashNvStorageVariableSize
+
+[Depex]
+  TRUE

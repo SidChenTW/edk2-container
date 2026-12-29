@@ -52,8 +52,20 @@
 		heap {
 			description = "heap";
 			base-address = <0x0 0x0ea00000>;
-			pages-count = <0x200>;
+			pages-count = <0x400>;	/* 4 MB：改寫變數時需要幾份 256 KB 的暫存 */
 			attributes = <0x3>;
+		};
+	};
+
+	device-regions {
+		compatible = "arm,ffa-manifest-device-regions";
+
+		/* 存放 UEFI 變數，位址與大小要和 FfaTestStmm.dsc 的 PcdFlashNvStorage* 相同 */
+		variable_flash {
+			description = "variable-flash";
+			base-address = <0x0 0x03f40000>;
+			pages-count = <0xc0>;
+			attributes = <0x3>;	/* 安全世界，可讀寫 */
 		};
 	};
 };

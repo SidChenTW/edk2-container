@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (33 checks, including a QEMU boot, the FF-A test and the graphical window) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (35 checks, including a QEMU boot, the FF-A test and the graphical window) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -116,7 +116,7 @@ edk2-container/
     ├── hafnium-<version>/ # Hafnium source
     ├── esp/               # Virtual disk for ./run.sh qemu and gui (fs0: in UEFI)
     ├── qemu.log           # DEBUG log of ./run.sh gui
-    └── ffa/               # Firmware output
+    └── ffa/               # Firmware output, and the emulated secure flash (flash.img, holds the UEFI variables)
 ```
 
 ## Quick start
@@ -177,7 +177,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
-| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, and `FfaStmmTest.efi` to test calls to StandaloneMM; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
+| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, `FfaStmmTest.efi` to test calls to StandaloneMM, and `FfaVariableTest.efi` to test UEFI variables; boots again to check that the variables were kept; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
 | 7. Graphical window | Over the same connection a browser uses: a wrong password is refused, the screen updates, typed commands run in the UEFI Shell, and the log goes to a file | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
@@ -191,9 +191,9 @@ The firmware includes [FF-A](https://developer.arm.com/documentation/den0077/lat
 | EL3 | TF-A with the SPMD, which passes FF-A calls between the two worlds | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`, unmodified |
 | S-EL2 | [Hafnium](https://hafnium.readthedocs.io/), the SPMC, which manages secure partitions | [TF-Hafnium](https://github.com/TF-Hafnium/hafnium) `v2.16.0`, unmodified; configured in `ffa/hafnium/` |
 | S-EL1 | Two test secure partitions (IDs `0x8001` and `0x8002`); each inverts x3 of each message and sends it back, and can invert the contents of shared memory or a whole direct message 2 | `ffa/sp/` |
-| S-EL0 | EDK2 StandaloneMM (ID `0x8003`) with one test MM driver | EDK2, unmodified; platform files and driver in `ffa/FfaTestPkg/`, manifest in `ffa/sp/stmm.dts` |
+| S-EL0 | EDK2 StandaloneMM (ID `0x8003`) with the UEFI variable service and one test MM driver | EDK2, unmodified; platform files and driver in `ffa/FfaTestPkg/`, manifest in `ffa/sp/stmm.dts` |
 | Normal world | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`, loaded by TF-A | `work/edk2`, unmodified |
-| UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver), `FfaMemShare.efi`, `FfaDirectMsg2.efi`, `FfaMultiSp.efi`, `FfaMultiCore.efi`, `FfaStmmTest.efi` | `ffa/FfaTestPkg/` |
+| UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver), `FfaMemShare.efi`, `FfaDirectMsg2.efi`, `FfaMultiSp.efi`, `FfaMultiCore.efi`, `FfaStmmTest.efi`, `FfaVariableTest.efi` | `ffa/FfaTestPkg/` |
 
 To boot it in QEMU to the UEFI Shell:
 
@@ -208,8 +208,8 @@ To boot it in QEMU to the UEFI Shell:
 #   fs0:FfaMultiSp.efi            should end with FFA_MULTI_SP_PASS
 #   load fs0:ArmPsciMpServicesDxe.efi
 #   fs0:FfaMultiCore.efi          should end with FFA_MULTI_CORE_PASS; needs the previous line first
-#   load fs0:ArmMmCommunication.efi
-#   fs0:FfaStmmTest.efi           should end with FFA_STMM_PASS; needs the previous line first
+#   fs0:FfaStmmTest.efi           should end with FFA_STMM_PASS
+#   fs0:FfaVariableTest.efi       should end with FFA_VARIABLE_PASS; run it only once per boot
 ```
 
 Press `Ctrl-A` then `X` to quit QEMU. `work/esp/` on the host is `fs0:` in the Shell; put your own `.efi` files there before booting to run them.
@@ -275,6 +275,7 @@ The UEFI side uses EDK2's `ArmFfaMemMgmtLib`, which your own programs can use to
 - When memory is shared with only one of them, the other cannot get it, even with the same handle. Both directions are tested.
 - `ffa-test-sp` can send a direct message to `ffa-test-sp2`.
 - When one of them bypasses FF-A and reads or writes the other's memory address directly, Hafnium blocks it and the data does not change. The attacker first maps the address in its own page table, so only Hafnium's page table (stage 2) can stop it. Both directions are tested.
+- Hafnium also blocks both of them from reading or writing the flash that holds the [UEFI variables](#sample-uefi-variables).
 
 To add another secure partition:
 
@@ -304,7 +305,7 @@ QEMU boots with 4 CPUs. UEFI itself uses only the boot CPU and starts the others
 | Step | Done by | Code |
 |---|---|---|
 | 1. Call `Communicate()` with the service GUID and the data | UEFI program | `ffa/FfaTestPkg/FfaStmmTest.c` |
-| 2. Put the data in the shared buffer and notify with a direct message | EDK2's `ArmMmCommunication.efi`, loaded with `load` in the Shell | EDK2 |
+| 2. Put the data in the shared buffer and notify with a direct message | EDK2's MmCommunication driver, built into the firmware | EDK2 |
 | 3. Check the buffer address and find the MM driver by GUID | StandaloneMM | EDK2 |
 | 4. Process the data and write it back to the same buffer | MM driver | `ffa/FfaTestPkg/FfaStmmTestMm.c` |
 
@@ -320,9 +321,37 @@ The shared buffer is at `0x5fe00000`. To change its address or size, change `ffa
 
 Limitations:
 
-- There is no UEFI variable service; variables are still handled by the original driver.
-- If you send your own direct message and it is rejected, x3 of the reply is a negative FF-A error code; on success it is `0xC4000061`. EDK2 itself replies with `FFA_ERROR`, which Hafnium `v2.16.0` does not accept, so the calling CPU would hang forever; `ffa/FfaTestPkg/StmmSvcLib/` replaces that reply. EDK2's `ArmMmCommunication.efi` does not check x3.
+- If you send your own direct message and it is rejected, x3 of the reply is a negative FF-A error code; on success it is `0xC4000061`. EDK2 itself replies with `FFA_ERROR`, which Hafnium `v2.16.0` does not accept, so the calling CPU would hang forever; `ffa/FfaTestPkg/StmmSvcLib/` replaces that reply. EDK2's MmCommunication driver does not check x3.
 - A `DEBUG` StandaloneMM hits an ASSERT and stops when it receives a GUID with no registered driver, so this is tested only in `RELEASE`. The same happens if an MM driver's handler returns an error code, so put errors in the reply data instead.
+
+### Sample: UEFI variables
+
+StandaloneMM handles UEFI's `GetVariable()` and `SetVariable()`. The variables are stored in flash that only the secure world can access, and are kept across reboots. Programs call these services as on any UEFI system:
+
+| Step | Done by | Code |
+|---|---|---|
+| 1. Call `SetVariable()` | UEFI program | `ffa/FfaTestPkg/FfaVariableTest.c` |
+| 2. Put the request in the shared buffer and send it through MmCommunication | `VariableSmmRuntimeDxe`, built into the firmware | EDK2 |
+| 3. Check the request and update the variable | `VariableStandaloneMm`, in StandaloneMM | EDK2 |
+| 4. Back up before reclaiming space, so that a power loss halfway is recovered on the next boot | `FaultTolerantWriteStandaloneMm`, in StandaloneMM | EDK2 |
+| 5. Write to flash | Flash driver, in StandaloneMM | `ffa/FfaTestPkg/StmmFlashFvb.c` |
+
+`FfaVariableTest.efi` checks that:
+
+- Variables can be written, read, listed and deleted, and are still correct after enough rewrites to force space to be reclaimed.
+- Non-volatile variables are kept across reboots and volatile ones are not. It keeps its run count in a variable: quit QEMU, boot and run it again, and `Previous runs recorded in the variable` goes up by 1.
+- Asking StandaloneMM directly returns the same variable, and StandaloneMM rejects invalid contents.
+- UEFI is blocked from reading or writing this flash directly, so it cannot bypass the checks in StandaloneMM.
+
+The variables are in the last 768 KB of `work/ffa/<DEBUG or RELEASE>/flash.img`; each build type has its own. Rebuilding the firmware keeps them. To clear them all, quit QEMU and delete this file. In the Shell, `dmpstore` lists variables and `setvar` changes them.
+
+The flash address and size appear in `ffa/FfaTestPkg/FfaTestStmm.dsc`, `ffa/sp/stmm.dts` and `ffa/hafnium/spmc.dts`; change them together.
+
+Limitations:
+
+- Authenticated variables and Secure Boot are not supported.
+- The name and data of one variable can take up to about 8 KB in total.
+- If both the variables and their backup are corrupted, StandaloneMM does not silently clear them, and the firmware cannot boot normally. Delete `flash.img` to start over.
 
 ### FF-A limitations
 
@@ -331,7 +360,7 @@ Limitations:
 - Normal world interrupts wait while the test secure partition handles a message (`ns-interrupts-action` in its manifest). If your own secure partition runs for longer and should allow interrupts, the caller must handle `FFA_INTERRUPT` and resume it with `FFA_RUN`.
 - The tests cover version discovery, partition discovery, direct messages (both kinds) and memory sharing (`FFA_MEM_SHARE`); `FFA_MEM_LEND` and notifications are not tested.
 - The test secure partition handles shared memory only on the boot core, and only in the first 1 GB of QEMU's RAM (`./run.sh qemu` uses 1 GB).
-- Your own DXE drivers are loaded from the Shell, not built into the firmware. Running one automatically during boot needs an FDF of your own, which is not included here.
+- The sample DXE driver is loaded from the Shell, not built into the firmware. To run your own automatically during boot, add its `.inf` after `MmCommunication.inf` in `ffa/FfaTestPkg/FfaTestPkg.fdf`.
 
 ## edk2-build environment variables
 

@@ -28,6 +28,10 @@ READ_LOCK_STATUS   = TRUE
   INF StandaloneMmPkg/Core/StandaloneMmCore.inf
   INF ArmPkg/Drivers/StandaloneMmCpu/StandaloneMmCpu.inf
   INF FfaTestPkg/FfaStmmTestMm.inf
+  # 順序不可改變：先提供 flash，再由 FaultTolerantWrite 復原上次沒寫完的資料，最後才讀取變數
+  INF FfaTestPkg/StmmFlashFvb.inf
+  INF MdeModulePkg/Universal/FaultTolerantWriteDxe/FaultTolerantWriteStandaloneMm.inf
+  INF MdeModulePkg/Universal/Variable/RuntimeDxe/VariableStandaloneMm.inf
 
 [Rule.Common.MM_CORE_STANDALONE]
   FILE SEC = $(NAMED_GUID) FIXED {

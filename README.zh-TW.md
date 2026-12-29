@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（33 項，含 QEMU 開機、FF-A 與圖形視窗測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（35 項，含 QEMU 開機、FF-A 與圖形視窗測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -116,7 +116,7 @@ edk2-container/
     ├── hafnium-<版本>/    # Hafnium 原始碼
     ├── esp/               # ./run.sh qemu 與 gui 的虛擬磁碟（UEFI 內的 fs0:）
     ├── qemu.log           # ./run.sh gui 的 DEBUG log
-    └── ffa/               # 韌體輸出
+    └── ffa/               # 韌體輸出，以及模擬的安全 flash（flash.img，UEFI 變數存在這裡）
 ```
 
 ## 快速開始
@@ -177,7 +177,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 3. Workspace | EDK2 版本 = 固定的 `EDK2_REF`、`tools_def` 有定義 `TOOLCHAIN`、`edk2-build` 參數不干擾 `edksetup.sh` | 可重現性；回歸測試 GCC5 改名與 Usage 問題 |
 | 4. 參數 | 目標打錯時，`edk2-build` 在下載前就報錯；會採用 `BUILD_TYPE` | 否則打錯字要等整個下載完才知道，`BUILD_TYPE=RELEASE` 也會默默編成 DEBUG |
 | 5. 產物 | `QEMU_FFA.fd` 存在且非空 | 交付物 |
-| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫、`FfaStmmTest.efi` 測試呼叫 StandaloneMM；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
+| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫、`FfaStmmTest.efi` 測試呼叫 StandaloneMM、`FfaVariableTest.efi` 測試 UEFI 變數；再開機一次確認變數有保留；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 | 7. 圖形視窗 | 用與瀏覽器相同的連線，確認錯誤的密碼會被拒絕、畫面會更新、輸入的指令會由 UEFI Shell 執行，且 log 寫到檔案 | 少了顯示或鍵盤的 driver，視窗仍會開啟，但沒有畫面或不能輸入 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
@@ -191,9 +191,9 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | EL3 | TF-A，內含 SPMD，在兩個世界之間轉送 FF-A 呼叫 | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`，未修改 |
 | S-EL2 | [Hafnium](https://hafnium.readthedocs.io/)，即 SPMC：管理 Secure Partition | [TF-Hafnium](https://github.com/TF-Hafnium/hafnium) `v2.16.0`，未修改；設定在 `ffa/hafnium/` |
 | S-EL1 | 兩個測試用 Secure Partition（ID `0x8001`、`0x8002`），把訊息的 x3 反相後送回，也能反相共享記憶體或整個 direct message 2 的內容 | `ffa/sp/` |
-| S-EL0 | EDK2 StandaloneMM（ID `0x8003`），內含一個測試用 MM driver | EDK2 未修改；平台設定與 driver 在 `ffa/FfaTestPkg/`，manifest 是 `ffa/sp/stmm.dts` |
+| S-EL0 | EDK2 StandaloneMM（ID `0x8003`），內含 UEFI 變數服務與一個測試用 MM driver | EDK2 未修改；平台設定與 driver 在 `ffa/FfaTestPkg/`，manifest 是 `ffa/sp/stmm.dts` |
 | 非安全世界 | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`，由 TF-A 載入 | `work/edk2`，未修改 |
-| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver）、`FfaMemShare.efi`、`FfaDirectMsg2.efi`、`FfaMultiSp.efi`、`FfaMultiCore.efi`、`FfaStmmTest.efi` | `ffa/FfaTestPkg/` |
+| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver）、`FfaMemShare.efi`、`FfaDirectMsg2.efi`、`FfaMultiSp.efi`、`FfaMultiCore.efi`、`FfaStmmTest.efi`、`FfaVariableTest.efi` | `ffa/FfaTestPkg/` |
 
 用 QEMU 開機到 UEFI Shell：
 
@@ -208,8 +208,8 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 #   fs0:FfaMultiSp.efi            最後應印出 FFA_MULTI_SP_PASS
 #   load fs0:ArmPsciMpServicesDxe.efi
 #   fs0:FfaMultiCore.efi          最後應印出 FFA_MULTI_CORE_PASS；要先執行上一行
-#   load fs0:ArmMmCommunication.efi
-#   fs0:FfaStmmTest.efi           最後應印出 FFA_STMM_PASS；要先執行上一行
+#   fs0:FfaStmmTest.efi           最後應印出 FFA_STMM_PASS
+#   fs0:FfaVariableTest.efi       最後應印出 FFA_VARIABLE_PASS；每次開機只能執行一次
 ```
 
 `Ctrl-A` 再按 `X` 離開 QEMU。主機上的 `work/esp/` 就是 Shell 內的 `fs0:`，開機前把自己的 `.efi` 檔放進去即可執行。
@@ -275,6 +275,7 @@ UEFI 端使用 EDK2 的 `ArmFfaMemMgmtLib`，自己的程式也可以用。
 - 記憶體只分享給其中一個時，另一個拿著同一個 handle 也不能取得。兩個方向都測。
 - `ffa-test-sp` 能傳 direct message 給 `ffa-test-sp2`。
 - 其中一個不經 FF-A，直接讀寫另一個的記憶體位址時，會被 Hafnium 擋下，資料也沒有改變。發動存取的一方會先在自己的頁表對應該位址，所以能擋下它的只有 Hafnium 的頁表（stage 2）。兩個方向都測。
+- 兩者直接讀寫存放 [UEFI 變數](#範例uefi-變數)的 flash 時，也會被 Hafnium 擋下。
 
 要再加一個 Secure Partition：
 
@@ -304,7 +305,7 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 | 步驟 | 執行者 | 程式碼 |
 |---|---|---|
 | 1. 呼叫 `Communicate()`，帶上服務的 GUID 與資料 | UEFI 程式 | `ffa/FfaTestPkg/FfaStmmTest.c` |
-| 2. 把資料放進共用緩衝區，用 direct message 通知 | EDK2 `ArmMmCommunication.efi`，在 Shell 用 `load` 載入 | EDK2 |
+| 2. 把資料放進共用緩衝區，用 direct message 通知 | EDK2 的 MmCommunication driver，已放進韌體 | EDK2 |
 | 3. 檢查緩衝區位址，依 GUID 找到 MM driver | StandaloneMM | EDK2 |
 | 4. 處理資料，直接寫回同一個緩衝區 | MM driver | `ffa/FfaTestPkg/FfaStmmTestMm.c` |
 
@@ -320,9 +321,37 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 
 限制：
 
-- 沒有 UEFI 變數服務；變數仍由原本的 driver 處理。
-- 自己發 direct message 而被拒絕時，回覆的 x3 是負的 FF-A 錯誤碼；成功時是 `0xC4000061`。EDK2 原本用 Hafnium `v2.16.0` 不接受的 `FFA_ERROR` 回覆，呼叫的核心會永遠停住，所以由 `ffa/FfaTestPkg/StmmSvcLib/` 換掉。EDK2 的 `ArmMmCommunication.efi` 不檢查 x3。
+- 自己發 direct message 而被拒絕時，回覆的 x3 是負的 FF-A 錯誤碼；成功時是 `0xC4000061`。EDK2 原本用 Hafnium `v2.16.0` 不接受的 `FFA_ERROR` 回覆，呼叫的核心會永遠停住，所以由 `ffa/FfaTestPkg/StmmSvcLib/` 換掉。EDK2 的 MmCommunication driver 不檢查 x3。
 - `DEBUG` 版的 StandaloneMM 收到沒有 driver 登記的 GUID 時會 ASSERT 並停住，所以這項只在 `RELEASE` 測試。MM driver 的處理函式回傳錯誤碼時也一樣，請把錯誤放在回覆的資料內。
+
+### 範例：UEFI 變數
+
+UEFI 的 `GetVariable()`、`SetVariable()` 由 StandaloneMM 處理，變數存在只有安全世界能存取的 flash，重開機後保留。程式照一般 UEFI 的方式呼叫即可：
+
+| 步驟 | 執行者 | 程式碼 |
+|---|---|---|
+| 1. 呼叫 `SetVariable()` | UEFI 程式 | `ffa/FfaTestPkg/FfaVariableTest.c` |
+| 2. 把請求放進共用緩衝區，經由 MmCommunication 送出 | `VariableSmmRuntimeDxe`，已放進韌體 | EDK2 |
+| 3. 檢查請求，更新變數 | `VariableStandaloneMm`，在 StandaloneMM 內 | EDK2 |
+| 4. 回收空間時先備份，寫到一半斷電，下次開機會復原 | `FaultTolerantWriteStandaloneMm`，在 StandaloneMM 內 | EDK2 |
+| 5. 寫入 flash | flash driver，在 StandaloneMM 內 | `ffa/FfaTestPkg/StmmFlashFvb.c` |
+
+`FfaVariableTest.efi` 驗證：
+
+- 變數可以寫入、讀取、列舉、刪除；反覆改寫到需要回收空間後，內容仍正確。
+- 非揮發變數在重開機後保留，揮發變數不保留。它把執行次數存在變數內，結束 QEMU 再開機執行一次，`Previous runs recorded in the variable` 會加 1。
+- 直接向 StandaloneMM 查詢，得到同一個變數；不合法的內容會被 StandaloneMM 拒絕。
+- UEFI 直接讀寫這段 flash 會被擋下，所以不能略過 StandaloneMM 的檢查。
+
+變數在 `work/ffa/<DEBUG 或 RELEASE>/flash.img` 的最後 768 KB，兩種版本各有一份。重新編譯韌體不會清除變數；要全部清除時，結束 QEMU 後刪除這個檔案。在 Shell 可以用 `dmpstore` 查看變數，用 `setvar` 修改。
+
+flash 的位址與大小同時寫在 `ffa/FfaTestPkg/FfaTestStmm.dsc`、`ffa/sp/stmm.dts` 與 `ffa/hafnium/spmc.dts`，要一起改。
+
+限制：
+
+- 沒有驗證簽章的變數與 Secure Boot。
+- 單一變數的名稱加內容最多約 8 KB。
+- 變數區與備份都損毀時，StandaloneMM 不會自動清空變數，韌體無法正常開機。刪除 `flash.img` 即可重新開始。
 
 ### FF-A 的限制
 
@@ -331,7 +360,7 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 - 測試用 Secure Partition 處理訊息時，非安全世界的中斷會等待（manifest 的 `ns-interrupts-action`）。自己的 Secure Partition 若執行較久而要允許中斷，呼叫端要處理 `FFA_INTERRUPT`，並用 `FFA_RUN` 讓它繼續。
 - 測試涵蓋版本查詢、partition 查詢、direct message（兩種）與記憶體分享（`FFA_MEM_SHARE`）；`FFA_MEM_LEND` 與 notification 沒有測試。
 - 測試用 Secure Partition 只能在開機核心處理共享記憶體，且只能存取 QEMU 的前 1 GB RAM（`./run.sh qemu` 的設定就是 1 GB）。
-- 自己的 DXE driver 由 Shell 載入，不會放進韌體；要在開機過程中自動執行，需另外提供 FDF，這裡沒有包含。
+- 範例的 DXE driver 由 Shell 載入，沒有放進韌體；要讓自己的 driver 在開機過程中自動執行，把它的 `.inf` 加在 `ffa/FfaTestPkg/FfaTestPkg.fdf` 的 `MmCommunication.inf` 後面。
 
 ## edk2-build 環境變數
 
