@@ -15,6 +15,14 @@
 #define SP_CMD_HOLD        0x484F4C31           // 停在 Secure Partition 內，直到被放行（回 1）或逾時（回 0）
 #define SP_CMD_RELEASE     0x52454C31           // 放行停在 SP_CMD_HOLD 的核心
 
+#define SP_CMD_GET_ADDR    0x41445231           // 送回測試資料的位址
+#define SP_CMD_READ        0x52454431           // 不經 FF-A，直接讀取指定的位址
+#define SP_CMD_WRITE       0x57524931           // 不經 FF-A，直接寫入指定的位址
+
+// SP_CMD_READ、SP_CMD_WRITE 的結果，與 ffa-test-sp.S 相同
+#define SP_ACCESS_DONE     0                    // 存取完成
+#define SP_ACCESS_BLOCKED  2                    // Secure Partition 自己的頁表允許，但存取時發生 data abort
+
 // ffa-test-sp.dts 的 uuid
 #define FFA_TEST_SP_GUID \
   { 0xa212a92e, 0x212f, 0x44d5, { 0xae, 0x91, 0x1e, 0x17, 0x1d, 0x97, 0xb8, 0xd5 } }

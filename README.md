@@ -253,6 +253,7 @@ The UEFI side uses EDK2's `ArmFfaMemMgmtLib`, which your own programs can use to
 - The partition list contains both, with different IDs, and a direct message sent to either one is answered by that one.
 - When memory is shared with only one of them, the other cannot get it, even with the same handle. Both directions are tested.
 - `ffa-test-sp` can send a direct message to `ffa-test-sp2`.
+- When one of them bypasses FF-A and reads or writes the other's memory address directly, Hafnium blocks it and the data does not change. The attacker first maps the address in its own page table, so only Hafnium's page table (stage 2) can stop it. Both directions are tested.
 
 To add another secure partition:
 
@@ -277,7 +278,7 @@ QEMU boots with 4 CPUs. UEFI itself uses only the boot CPU and starts the others
 
 Limitations:
 
-- The isolation test covers retrieving shared memory. It does not test a secure partition that bypasses FF-A and accesses another one's memory addresses directly.
+- The direct access test covers CPU reads and writes to the other secure partition's memory. It does not test executing code there, access by devices (DMA), or access to the memory of Hafnium, TF-A or the normal world.
 - QEMU needs `virtualization=on,gic-version=3,mte=on` and a CPU with S-EL2 (`./run.sh qemu` sets these), with at most 8 CPUs; CI tests 4.
 - Normal world interrupts wait while the test secure partition handles a message (`ns-interrupts-action` in its manifest). If your own secure partition runs for longer and should allow interrupts, the caller must handle `FFA_INTERRUPT` and resume it with `FFA_RUN`.
 - The tests cover version discovery, partition discovery, direct messages (both kinds) and memory sharing (`FFA_MEM_SHARE`); `FFA_MEM_LEND` and notifications are not tested.
