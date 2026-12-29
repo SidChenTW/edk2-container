@@ -22,8 +22,8 @@ RUN case "$(dpkg --print-architecture)" in \
 # EDK2 GCC toolchain 的前綴。兩種主機架構都用完整名稱，行為一致
 ENV GCC_AARCH64_PREFIX=aarch64-linux-gnu-
 
-# TF-A 打包 Secure Partition 的腳本需要 fdt，Ubuntu 沒有這個套件
-RUN python3 -m venv /opt/tf-a-venv && /opt/tf-a-venv/bin/pip install --no-cache-dir fdt==0.3.3
+# TF-A 打包 Secure Partition 的腳本需要 fdt，Ubuntu 沒有這個套件；click、jinja2、pyyaml 給打包 StandaloneMM 的 tlc 使用
+RUN python3 -m venv /opt/tf-a-venv && /opt/tf-a-venv/bin/pip install --no-cache-dir fdt==0.3.3 click==8.1.8 jinja2==3.1.6 pyyaml==6.0.3
 
 COPY scripts/edk2-build.sh /usr/local/bin/edk2-build
 COPY scripts/edk2-qemu.sh /usr/local/bin/edk2-qemu

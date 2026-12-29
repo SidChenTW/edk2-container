@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（28 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（29 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -174,7 +174,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 3. Workspace | EDK2 版本 = 固定的 `EDK2_REF`、`tools_def` 有定義 `TOOLCHAIN`、`edk2-build` 參數不干擾 `edksetup.sh` | 可重現性；回歸測試 GCC5 改名與 Usage 問題 |
 | 4. 參數 | 目標打錯時，`edk2-build` 在下載前就報錯；會採用 `BUILD_TYPE` | 否則打錯字要等整個下載完才知道，`BUILD_TYPE=RELEASE` 也會默默編成 DEBUG |
 | 5. 產物 | `QEMU_FFA.fd` 存在且非空 | 交付物 |
-| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
+| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫、`FfaStmmTest.efi` 測試呼叫 StandaloneMM；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -187,8 +187,9 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | EL3 | TF-A，內含 SPMD，在兩個世界之間轉送 FF-A 呼叫 | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`，未修改 |
 | S-EL2 | [Hafnium](https://hafnium.readthedocs.io/)，即 SPMC：管理 Secure Partition | [TF-Hafnium](https://github.com/TF-Hafnium/hafnium) `v2.16.0`，未修改；設定在 `ffa/hafnium/` |
 | S-EL1 | 兩個測試用 Secure Partition（ID `0x8001`、`0x8002`），把訊息的 x3 反相後送回，也能反相共享記憶體或整個 direct message 2 的內容 | `ffa/sp/` |
+| S-EL0 | EDK2 StandaloneMM（ID `0x8003`），內含一個測試用 MM driver | EDK2 未修改；平台設定與 driver 在 `ffa/FfaTestPkg/`，manifest 是 `ffa/sp/stmm.dts` |
 | 非安全世界 | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`，由 TF-A 載入 | `work/edk2`，未修改 |
-| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver）、`FfaMemShare.efi`、`FfaDirectMsg2.efi`、`FfaMultiSp.efi`、`FfaMultiCore.efi` | `ffa/FfaTestPkg/` |
+| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver）、`FfaMemShare.efi`、`FfaDirectMsg2.efi`、`FfaMultiSp.efi`、`FfaMultiCore.efi`、`FfaStmmTest.efi` | `ffa/FfaTestPkg/` |
 
 用 QEMU 開機到 UEFI Shell：
 
@@ -203,6 +204,8 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 #   fs0:FfaMultiSp.efi            最後應印出 FFA_MULTI_SP_PASS
 #   load fs0:ArmPsciMpServicesDxe.efi
 #   fs0:FfaMultiCore.efi          最後應印出 FFA_MULTI_CORE_PASS；要先執行上一行
+#   load fs0:ArmMmCommunication.efi
+#   fs0:FfaStmmTest.efi           最後應印出 FFA_STMM_PASS；要先執行上一行
 ```
 
 `Ctrl-A` 再按 `X` 離開 QEMU。主機上的 `work/esp/` 就是 Shell 內的 `fs0:`，開機前把自己的 `.efi` 檔放進去即可執行。
@@ -258,7 +261,7 @@ UEFI 端使用 EDK2 的 `ArmFfaMemMgmtLib`，自己的程式也可以用。
 要再加一個 Secure Partition：
 
 1. 在 `ffa/sp/` 加上它的程式碼與 manifest。UUID 與載入位址不可重複；測試用的程式碼要求載入位址對齊 2 MB。
-2. 在 `ffa/hafnium/spmc.dts` 加上 `vm3`，在 `ffa/hafnium/tb-fw-config.dts` 加上 UUID 與載入位址。
+2. 在 `ffa/hafnium/spmc.dts` 加上 `vm4`，在 `ffa/hafnium/tb-fw-config.dts` 加上 UUID 與載入位址。
 3. 在 `scripts/edk2-build.sh` 編譯它，並加進 `sp-layout.json`。
 
 ### 範例：多核心
@@ -276,7 +279,34 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 | manifest 的 `execution-ctx-count` | 8，每個核心各一個 | 1，所有核心共用 |
 | 另一個核心同時呼叫 | 正常執行 | 收到 `FFA_BUSY`，要自己重試 |
 
+### 範例：StandaloneMM
+
+[StandaloneMM](https://github.com/tianocore/edk2/tree/master/StandaloneMmPkg) 是 EDK2 在安全世界執行 MM driver 的環境，這裡讓它成為 Hafnium 管理的一個 Secure Partition。UEFI 用標準的 `EFI_MM_COMMUNICATION2_PROTOCOL` 呼叫，不需要自己處理 FF-A：
+
+| 步驟 | 執行者 | 程式碼 |
+|---|---|---|
+| 1. 呼叫 `Communicate()`，帶上服務的 GUID 與資料 | UEFI 程式 | `ffa/FfaTestPkg/FfaStmmTest.c` |
+| 2. 把資料放進共用緩衝區，用 direct message 通知 | EDK2 `ArmMmCommunication.efi`，在 Shell 用 `load` 載入 | EDK2 |
+| 3. 檢查緩衝區位址，依 GUID 找到 MM driver | StandaloneMM | EDK2 |
+| 4. 處理資料，直接寫回同一個緩衝區 | MM driver | `ffa/FfaTestPkg/FfaStmmTestMm.c` |
+
+`FfaStmmTest.efi` 分別送出 16 byte 與用滿整個緩衝區（64 KB）的資料，確認每個 byte 都被反相，且 driver 的計數在兩次請求之間有保留。接著略過這個 protocol 直接發 FF-A 呼叫（例如給錯緩衝區位址），確認都會被拒絕並返回，之後的請求仍正常。`RELEASE` 版另外確認沒有 driver 登記的 GUID 不會被處理。
+
+要加入自己的 MM driver：
+
+1. 把模組放進 `ffa/FfaTestPkg/`，可參考 `FfaStmmTestMm.inf`，並改用新的 `FILE_GUID` 與服務 GUID。
+2. 加進 `FfaTestStmm.dsc` 的 `[Components]` 與 `FfaTestStmm.fdf` 的 `[FV.STMM]`。
+3. 執行 `./run.sh build && ./run.sh make`。
+
+共用緩衝區在 `0x5fe00000`，要改位址或大小時，`ffa/sp/stmm.dts` 與 `ffa/FfaTestPkg/FfaTestPkg.dsc` 要一起改。
+
 限制：
+
+- 沒有 UEFI 變數服務；變數仍由原本的 driver 處理。
+- 自己發 direct message 而被拒絕時，回覆的 x3 是負的 FF-A 錯誤碼；成功時是 `0xC4000061`。EDK2 原本用 Hafnium `v2.16.0` 不接受的 `FFA_ERROR` 回覆，呼叫的核心會永遠停住，所以由 `ffa/FfaTestPkg/StmmSvcLib/` 換掉。EDK2 的 `ArmMmCommunication.efi` 不檢查 x3。
+- `DEBUG` 版的 StandaloneMM 收到沒有 driver 登記的 GUID 時會 ASSERT 並停住，所以這項只在 `RELEASE` 測試。MM driver 的處理函式回傳錯誤碼時也一樣，請把錯誤放在回覆的資料內。
+
+### FF-A 的限制
 
 - 直接存取的測試涵蓋 CPU 讀寫另一個 Secure Partition 的記憶體；沒有測試執行那裡的程式碼、由裝置存取（DMA），以及存取 Hafnium、TF-A 或非安全世界的記憶體。
 - QEMU 要用 `virtualization=on,gic-version=3,mte=on` 與支援 S-EL2 的 CPU（`./run.sh qemu` 已設定），最多 8 個 CPU；CI 測試 4 個。

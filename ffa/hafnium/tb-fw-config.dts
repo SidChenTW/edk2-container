@@ -18,5 +18,10 @@
 			uuid = "5c0b1f0e-8a3d-4b52-9f64-2d7e6ac1b093";	/* 與 ffa-test-sp2.dts 相同 */
 			load-address = <0x0e600000>;
 		};
+
+		stmm {
+			uuid = "378daedc-f06b-4446-8314-40ab933c87a3";	/* 與 stmm.dts 相同 */
+			load-address = <0x0e800000>;
+		};
 	};
 };

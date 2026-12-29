@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (28 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (29 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -174,7 +174,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
-| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, and `FfaMultiCore.efi` to test calls from several CPUs at once; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
+| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, and `FfaStmmTest.efi` to test calls to StandaloneMM; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -187,8 +187,9 @@ The firmware includes [FF-A](https://developer.arm.com/documentation/den0077/lat
 | EL3 | TF-A with the SPMD, which passes FF-A calls between the two worlds | [TF-A](https://github.com/ARM-software/arm-trusted-firmware) `v2.16.0`, unmodified |
 | S-EL2 | [Hafnium](https://hafnium.readthedocs.io/), the SPMC, which manages secure partitions | [TF-Hafnium](https://github.com/TF-Hafnium/hafnium) `v2.16.0`, unmodified; configured in `ffa/hafnium/` |
 | S-EL1 | Two test secure partitions (IDs `0x8001` and `0x8002`); each inverts x3 of each message and sends it back, and can invert the contents of shared memory or a whole direct message 2 | `ffa/sp/` |
+| S-EL0 | EDK2 StandaloneMM (ID `0x8003`) with one test MM driver | EDK2, unmodified; platform files and driver in `ffa/FfaTestPkg/`, manifest in `ffa/sp/stmm.dts` |
 | Normal world | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`, loaded by TF-A | `work/edk2`, unmodified |
-| UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver), `FfaMemShare.efi`, `FfaDirectMsg2.efi`, `FfaMultiSp.efi`, `FfaMultiCore.efi` | `ffa/FfaTestPkg/` |
+| UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver), `FfaMemShare.efi`, `FfaDirectMsg2.efi`, `FfaMultiSp.efi`, `FfaMultiCore.efi`, `FfaStmmTest.efi` | `ffa/FfaTestPkg/` |
 
 To boot it in QEMU to the UEFI Shell:
 
@@ -203,6 +204,8 @@ To boot it in QEMU to the UEFI Shell:
 #   fs0:FfaMultiSp.efi            should end with FFA_MULTI_SP_PASS
 #   load fs0:ArmPsciMpServicesDxe.efi
 #   fs0:FfaMultiCore.efi          should end with FFA_MULTI_CORE_PASS; needs the previous line first
+#   load fs0:ArmMmCommunication.efi
+#   fs0:FfaStmmTest.efi           should end with FFA_STMM_PASS; needs the previous line first
 ```
 
 Press `Ctrl-A` then `X` to quit QEMU. `work/esp/` on the host is `fs0:` in the Shell; put your own `.efi` files there before booting to run them.
@@ -258,7 +261,7 @@ The UEFI side uses EDK2's `ArmFfaMemMgmtLib`, which your own programs can use to
 To add another secure partition:
 
 1. Add its code and manifest to `ffa/sp/`. The UUID and load address must be unique, and the test code needs a load address aligned to 2 MB.
-2. Add `vm3` to `ffa/hafnium/spmc.dts`, and its UUID and load address to `ffa/hafnium/tb-fw-config.dts`.
+2. Add `vm4` to `ffa/hafnium/spmc.dts`, and its UUID and load address to `ffa/hafnium/tb-fw-config.dts`.
 3. Build it in `scripts/edk2-build.sh` and add it to `sp-layout.json`.
 
 ### Sample: several CPUs
@@ -276,7 +279,34 @@ QEMU boots with 4 CPUs. UEFI itself uses only the boot CPU and starts the others
 | `execution-ctx-count` in the manifest | 8, one per CPU | 1, shared by all CPUs |
 | Call from another CPU at the same time | Runs normally | Gets `FFA_BUSY` and has to retry |
 
+### Sample: StandaloneMM
+
+[StandaloneMM](https://github.com/tianocore/edk2/tree/master/StandaloneMmPkg) is EDK2's environment for running MM drivers in the secure world. Here it is one more secure partition managed by Hafnium. UEFI calls it through the standard `EFI_MM_COMMUNICATION2_PROTOCOL`, with no FF-A code of its own:
+
+| Step | Done by | Code |
+|---|---|---|
+| 1. Call `Communicate()` with the service GUID and the data | UEFI program | `ffa/FfaTestPkg/FfaStmmTest.c` |
+| 2. Put the data in the shared buffer and notify with a direct message | EDK2's `ArmMmCommunication.efi`, loaded with `load` in the Shell | EDK2 |
+| 3. Check the buffer address and find the MM driver by GUID | StandaloneMM | EDK2 |
+| 4. Process the data and write it back to the same buffer | MM driver | `ffa/FfaTestPkg/FfaStmmTestMm.c` |
+
+`FfaStmmTest.efi` sends 16 bytes, then enough to fill the whole buffer (64 KB), and checks that every byte was inverted and that the driver kept its request count between the two. It then bypasses the protocol with raw FF-A calls (such as a wrong buffer address) and checks that each is rejected and returns, and that later requests still work. `RELEASE` builds also check that a GUID with no registered driver is not handled.
+
+To add your own MM driver:
+
+1. Put the module in `ffa/FfaTestPkg/`, using `FfaStmmTestMm.inf` as an example, with a new `FILE_GUID` and service GUID.
+2. Add it to `[Components]` in `FfaTestStmm.dsc` and to `[FV.STMM]` in `FfaTestStmm.fdf`.
+3. Run `./run.sh build && ./run.sh make`.
+
+The shared buffer is at `0x5fe00000`. To change its address or size, change `ffa/sp/stmm.dts` and `ffa/FfaTestPkg/FfaTestPkg.dsc` together.
+
 Limitations:
+
+- There is no UEFI variable service; variables are still handled by the original driver.
+- If you send your own direct message and it is rejected, x3 of the reply is a negative FF-A error code; on success it is `0xC4000061`. EDK2 itself replies with `FFA_ERROR`, which Hafnium `v2.16.0` does not accept, so the calling CPU would hang forever; `ffa/FfaTestPkg/StmmSvcLib/` replaces that reply. EDK2's `ArmMmCommunication.efi` does not check x3.
+- A `DEBUG` StandaloneMM hits an ASSERT and stops when it receives a GUID with no registered driver, so this is tested only in `RELEASE`. The same happens if an MM driver's handler returns an error code, so put errors in the reply data instead.
+
+### FF-A limitations
 
 - The direct access test covers CPU reads and writes to the other secure partition's memory. It does not test executing code there, access by devices (DMA), or access to the memory of Hafnium, TF-A or the normal world.
 - QEMU needs `virtualization=on,gic-version=3,mte=on` and a CPU with S-EL2 (`./run.sh qemu` sets these), with at most 8 CPUs; CI tests 4.

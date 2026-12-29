@@ -1,0 +1,39 @@
+## @file
+#  StandaloneMM 範例的 UEFI 端。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaStmmTest
+  FILE_GUID                      = b8e25c94-6f3d-4d0b-a7c1-15f49e0a8d72
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = FfaStmmTestEntry
+
+[Sources]
+  FfaStmmTest.c
+  FfaStmmTest.h
+
+[Packages]
+  ArmPkg/ArmPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  ArmFfaLib
+  ArmSmcLib
+  BaseLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  PcdLib
+  UefiApplicationEntryPoint
+  UefiBootServicesTableLib
+  UefiLib
+
+[Protocols]
+  gEfiMmCommunication2ProtocolGuid
+
+[FixedPcd]
+  gArmTokenSpaceGuid.PcdMmBufferBase

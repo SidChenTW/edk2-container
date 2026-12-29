@@ -38,6 +38,13 @@
 			vcpu_count = <1>;		/* 與 ffa-test-sp2.dts 的 execution-ctx-count 相同 */
 			mem_size = <0x100000>;
 		};
+		vm3 {
+			is_ffa_partition;
+			debug_name = "stmm";
+			load_address = <0x0e800000>;	/* 與 tb-fw-config.dts、stmm.dts 相同 */
+			vcpu_count = <1>;
+			mem_size = <0x100000>;
+		};
 	};
 
 	/* Hafnium 的 QEMU 版最多 8 個 CPU。它要求開機核心之後的節點由大到小排列 */

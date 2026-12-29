@@ -1,0 +1,59 @@
+/*
+ * StandaloneMM 的 FF-A manifest，由 Hafnium 解析；TF-A 的 sptool 也用它產生 StandaloneMM 開機需要的 HOB list。
+ * 沒有說明的欄位見 ffa-test-sp.dts。
+ *
+ * SPDX-License-Identifier: MIT
+ */
+/dts-v1/;
+
+/ {
+	compatible = "arm,ffa-manifest-1.0";
+
+	ffa-version = <0x00010002>;
+	/* 378daedc-f06b-4446-8314-40ab933c87a3，即 EDK2 的 gEfiMmCommunication2ProtocolGuid，MmCommunicationDxe 用它尋找 StandaloneMM */
+	uuid = <0xdcae8d37 0x46446bf0 0xab401483 0xa3873c93>;
+	ns-interrupts-action = <0>;
+	messaging-method = <0x1>;	/* 只接收 direct request */
+	exception-level = <1>;		/* S-EL0 */
+	execution-state = <0>;
+	execution-ctx-count = <1>;	/* S-EL0 的 Secure Partition 只能有一個 */
+	load-address = <0x0e800000>;	/* 與 spmc.dts、tb-fw-config.dts 相同 */
+	image-size = <0x100000>;	/* 與 spmc.dts 的 mem_size 相同 */
+	entrypoint-offset = <0x3000>;	/* 前三頁依序是 boot info、manifest、HOB list */
+	xlat-granule = <0>;
+	power-management-messages = <0>;
+	gp-register-num = <0>;		/* 用 x0 傳遞 boot info 的位址 */
+
+	boot-info {
+		compatible = "arm,ffa-manifest-boot-info";
+		hob_list;
+	};
+
+	/* 順序不可改變：StandaloneMM 用次序分辨安全世界的共用緩衝區、非安全世界的共用緩衝區與 heap */
+	memory-regions {
+		compatible = "arm,ffa-manifest-memory-regions";
+
+		/* 給其他安全世界軟體傳送請求用，目前沒有使用，但 StandaloneMM 要求提供 */
+		secure_comm_buffer {
+			description = "secure-comm";
+			base-address = <0x0 0x0e900000>;
+			pages-count = <0x10>;
+			attributes = <0x3>;	/* 安全世界，可讀寫 */
+		};
+
+		/* 與 UEFI 共用，位址與大小要和 FfaTestPkg.dsc 的 PcdMmBufferBase、PcdMmBufferSize 相同 */
+		ns_comm_buffer {
+			description = "ns-comm";
+			base-address = <0x0 0x5fe00000>;
+			pages-count = <0x10>;
+			attributes = <0xb>;	/* 非安全世界，可讀寫 */
+		};
+
+		heap {
+			description = "heap";
+			base-address = <0x0 0x0ea00000>;
+			pages-count = <0x200>;
+			attributes = <0x3>;
+		};
+	};
+};
