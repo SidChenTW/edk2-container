@@ -5,6 +5,7 @@
   2. 分別詢問兩者的 ID，確認訊息沒有送錯。
   3. 記憶體只分享給其中一個時，另一個即使知道 handle 也不能取得。兩個方向都測。
   4. 請第一個傳訊息給第二個，確認 Secure Partition 之間能通訊。
+  5. 請其中一個不經 FF-A，直接讀寫另一個的記憶體，確認被 Hafnium 擋下。兩個方向都測。
 
   SPDX-License-Identifier: MIT
 **/
@@ -22,6 +23,13 @@
 
 #define SP_COUNT  2
 #define PATTERN   0x1122334455667788
+
+// ESR_EL1 的欄位
+#define ESR_EC(Esr)            (((Esr) >> 26) & 0x3F)
+#define ESR_EC_DATA_ABORT      0x25              // 發生在 S-EL1 的 data abort
+#define ESR_WNR                BIT6              // 1 為寫入，0 為讀取
+#define ESR_FAULT_TYPE(Esr)    (((Esr) >> 2) & 0xF)
+#define ESR_FAULT_TRANSLATION  1                 // 頁表沒有對應這個位址
 
 STATIC EFI_GUID  mSpGuid[SP_COUNT] = { FFA_TEST_SP_GUID, FFA_TEST_SP2_GUID };
 
@@ -213,6 +221,134 @@ CheckIsolation (
   return Status;
 }
 
+/**
+  請 Secure Partition 不經 FF-A，直接讀寫一個位址。
+
+  @param[in]     SpId     執行存取的 Secure Partition
+  @param[in]     Command  SP_CMD_READ 或 SP_CMD_WRITE
+  @param[in]     Address  要存取的位址
+  @param[in]     Blocked  預期是否被擋下
+  @param[in,out] Value    寫入時是要寫的值；讀取時送回讀到的值
+
+  @retval EFI_SUCCESS  符合預期
+  @retval Others       失敗
+**/
+STATIC
+EFI_STATUS
+CheckAccess (
+  IN     UINT16   SpId,
+  IN     UINTN    Command,
+  IN     UINT64   Address,
+  IN     BOOLEAN  Blocked,
+  IN OUT UINT64   *Value
+  )
+{
+  EFI_STATUS       Status;
+  DIRECT_MSG_ARGS  Msg;
+  UINT64           Esr;
+
+  ZeroMem (&Msg, sizeof (Msg));
+  Msg.Arg0 = Address;
+  Msg.Arg1 = Command;
+  Msg.Arg2 = *Value;
+  Status   = ArmFfaLibMsgSendDirectReq (SpId, 0, &Msg);
+  Esr      = Msg.Arg2;
+  Print (
+    L"  0x%04x %s 0x%lx: %r, result %ld, data 0x%lx, ESR 0x%lx, FAR 0x%lx\n",
+    SpId,
+    (Command == SP_CMD_WRITE) ? L"write" : L"read",
+    Address,
+    Status,
+    Msg.Arg1,
+    Msg.Arg0,
+    Esr,
+    Msg.Arg3
+    );
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if (Command == SP_CMD_READ) {
+    *Value = Msg.Arg0;
+  }
+
+  if (!Blocked) {
+    return (Msg.Arg1 == SP_ACCESS_DONE) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+  }
+
+  // 不只看有沒有失敗，還要確認原因：是這個位址、這種存取，因為沒有對應而失敗，而且沒有讀到資料
+  if ((Msg.Arg1 != SP_ACCESS_BLOCKED) ||
+      (Msg.Arg0 != 0) ||
+      (ESR_EC (Esr) != ESR_EC_DATA_ABORT) ||
+      (ESR_FAULT_TYPE (Esr) != ESR_FAULT_TRANSLATION) ||
+      (((Esr & ESR_WNR) != 0) != (Command == SP_CMD_WRITE)) ||
+      (Msg.Arg3 != Address))
+  {
+    return EFI_SECURITY_VIOLATION;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
+  確認 Other 不能直接讀寫 Owner 的記憶體。
+
+  @param[in] Owner  記憶體的擁有者
+  @param[in] Other  另一個 Secure Partition
+
+  @retval EFI_SUCCESS  讀寫都被擋下，資料沒有改變
+  @retval Others       失敗
+**/
+STATIC
+EFI_STATUS
+CheckDirectAccess (
+  IN UINT16  Owner,
+  IN UINT16  Other
+  )
+{
+  EFI_STATUS       Status;
+  DIRECT_MSG_ARGS  Msg;
+  UINT64           Address;
+  UINT64           Value;
+
+  ZeroMem (&Msg, sizeof (Msg));
+  Msg.Arg1 = SP_CMD_GET_ADDR;
+  Status   = ArmFfaLibMsgSendDirectReq (Owner, 0, &Msg);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Address = Msg.Arg0;
+  Print (L"Direct access to memory of 0x%04x\n", Owner);
+
+  // 擁有者用相同的程式碼與位址可以讀寫，證明下面被擋下是因為身分，不是位址或測試本身有問題
+  Value  = PATTERN;
+  Status = CheckAccess (Owner, SP_CMD_WRITE, Address, FALSE, &Value);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Value  = 0;
+  Status = CheckAccess (Other, SP_CMD_READ, Address, TRUE, &Value);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Value  = ~(UINT64)PATTERN;
+  Status = CheckAccess (Other, SP_CMD_WRITE, Address, TRUE, &Value);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Value  = 0;
+  Status = CheckAccess (Owner, SP_CMD_READ, Address, FALSE, &Value);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  return (Value == PATTERN) ? EFI_SUCCESS : EFI_SECURITY_VIOLATION;
+}
+
 EFI_STATUS
 EFIAPI
 FfaMultiSpEntry (
@@ -266,6 +402,16 @@ FfaMultiSpEntry (
 
   // 由第一個 Secure Partition 詢問第二個，所以第二個看到的傳送端是第一個，不是 UEFI
   Status = CheckId (SpId[0], SP_CMD_RELAY, SpId[1], SpId[1], SpId[0]);
+  if (EFI_ERROR (Status)) {
+    goto Done;
+  }
+
+  for (Index = 0; Index < SP_COUNT; Index++) {
+    Status = CheckDirectAccess (SpId[Index], SpId[1 - Index]);
+    if (EFI_ERROR (Status)) {
+      goto Done;
+    }
+  }
 
 Done:
   if (Buffer != NULL) {

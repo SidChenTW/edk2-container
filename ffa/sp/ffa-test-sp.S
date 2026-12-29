@@ -9,6 +9,9 @@
  * - x4 = SP_CMD_RELAY：由自己傳送 SP_CMD_GET_ID 給 x3 指定的 Secure Partition，把它的 x3、x4 送回。
  * - x4 = SP_CMD_HOLD：停在這裡，直到另一個核心送來 SP_CMD_RELEASE（x3 送回 1）或約 1 秒後逾時（x3 送回 0）。
  *   用來驗證多個核心能否同時在同一個 Secure Partition 內執行。
+ * - x4 = SP_CMD_GET_ADDR：x3 送回測試資料 test_data 的位址。
+ * - x4 = SP_CMD_READ、SP_CMD_WRITE：不經 FF-A，直接讀寫 x3 指定的位址，寫入的值在 x5。用來驗證記憶體隔離。
+ *   x3 送回讀到的值，x4 送回 ACCESS_*，x5、x6 是被擋下時的 ESR_EL1 與 FAR_EL1。
  * - Direct message 2（FF-A 1.2）：把 payload x4-x17 全部反相送回。x2、x3 是服務的 UUID，
  *   Hafnium 會拒絕不屬於這個 partition 的 UUID；這裡只有一個服務，所以不用再比對。
  *
@@ -29,6 +32,17 @@
 #define SP_CMD_RELAY              0x524C5931
 #define SP_CMD_HOLD               0x484F4C31
 #define SP_CMD_RELEASE            0x52454C31
+#define SP_CMD_GET_ADDR           0x41445231
+#define SP_CMD_READ               0x52454431
+#define SP_CMD_WRITE              0x57524931
+
+#define ACCESS_DONE               0           /* 存取完成 */
+#define ACCESS_NOT_MAPPED         1           /* 自己的頁表就不允許，沒有測到 Hafnium 的隔離 */
+#define ACCESS_BLOCKED            2           /* 自己的頁表允許，但存取時發生 data abort */
+
+/* 兩個 Secure Partition 的載入位址，與 ffa-test-sp.dts、ffa-test-sp2.dts 相同 */
+#define SP1_BASE    0x0e400000
+#define SP2_BASE    0x0e600000
 
 /* 位址對應：虛擬位址等於實體位址，皆為 Normal、write-back、inner shareable */
 #define PT_TABLE    0x3
@@ -52,6 +66,8 @@ _start:
 	b	wait
 
 mmu_on:
+	adr	x0, vectors
+	msr	vbar_el1, x0
 	/* 沒有 MMU 時記憶體存取不經過 cache，會讀不到 UEFI 剛寫入 cache 的資料 */
 	ldr	x0, =0xff                       /* attribute 0：Normal write-back */
 	msr	mair_el1, x0
@@ -108,6 +124,15 @@ message:
 	ldr	x8, =SP_CMD_RELEASE
 	cmp	x4, x8
 	b.eq	release_command
+	ldr	x8, =SP_CMD_GET_ADDR
+	cmp	x4, x8
+	b.eq	addr_command
+	ldr	x8, =SP_CMD_READ
+	cmp	x4, x8
+	b.eq	read_command
+	ldr	x8, =SP_CMD_WRITE
+	cmp	x4, x8
+	b.eq	write_command
 
 	mvn	x3, x3
 respond:
@@ -214,7 +239,73 @@ release_command:
 	stlr	w9, [x8]
 	b	respond
 
+addr_command:
+	adrp	x3, test_data
+	add	x3, x3, :lo12:test_data
+	b	respond
+
+	/* AT 指令只查自己的頁表（stage 1）。先確認它允許，之後的 data abort 才能歸因於 Hafnium 的頁表（stage 2） */
+read_command:
+	at	s1e1r, x3
+	bl	check_stage1
+	mov	x9, x3
+	mov	x3, xzr
+probe_read:
+	ldr	x3, [x9]
+	b	respond
+
+write_command:
+	mov	x10, x5
+	at	s1e1w, x3
+	bl	check_stage1
+	mov	x9, x3
+	mov	x3, xzr
+probe_write:
+	str	x10, [x9]
+	b	respond
+
+check_stage1:
+	isb
+	mrs	x8, par_el1
+	mov	x4, #ACCESS_NOT_MAPPED
+	mov	x5, xzr
+	mov	x6, xzr
+	tbnz	x8, #0, respond         /* PAR_EL1.F：轉換失敗 */
+	mov	x4, #ACCESS_DONE
+	ret
+
+	/* 只處理 probe_read、probe_write 的 data abort：記錄原因並跳過該指令。其他例外都是程式錯誤，停住讓測試逾時 */
+data_abort:
+	mrs	x8, elr_el1
+	adr	x9, probe_read
+	cmp	x8, x9
+	adr	x9, probe_write
+	ccmp	x8, x9, #4, ne
+	b.ne	.
+	mov	x4, #ACCESS_BLOCKED
+	mrs	x5, esr_el1
+	mrs	x6, far_el1
+	add	x8, x8, #4
+	msr	elr_el1, x8
+	eret
+
+	.balign	2048
+vectors:                                        /* 16 個進入點，每個 128 bytes */
+	.rept	4
+	b	.
+	.balign	128
+	.endr
+	b	data_abort                      /* 目前 EL、SP_ELx 的同步例外 */
+	.balign	128
+	.rept	11
+	b	.
+	.balign	128
+	.endr
+
 	.section .data, "aw"
+	.balign	8
+test_data:
+	.quad	0
 	.balign	4
 released:
 	.word	0
@@ -223,9 +314,10 @@ l1_table:                                       /* 每項 1 GB */
 	.quad	l2_table + PT_TABLE
 	.quad	0x40000000 + PT_BLOCK + PT_NS + PT_XN   /* QEMU 的 RAM；範圍要與 ffa-test-sp-mem.c 相同 */
 	.balign	4096
-l2_table:                                       /* 每項 2 MB，只對應本程式所在的安全世界記憶體 */
-	.fill	SP_BASE >> 21, 8, 0
-	.quad	SP_BASE + PT_BLOCK
+l2_table:                                       /* 每項 2 MB。兩個 Secure Partition 的記憶體都對應，才能測試直接存取對方時由 Hafnium 擋下 */
+	.fill	SP1_BASE >> 21, 8, 0
+	.quad	SP1_BASE + PT_BLOCK
+	.quad	SP2_BASE + PT_BLOCK
 	.balign	4096
 	.space	4096
 stack_top:

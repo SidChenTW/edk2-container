@@ -253,6 +253,7 @@ UEFI 端使用 EDK2 的 `ArmFfaMemMgmtLib`，自己的程式也可以用。
 - 查詢清單列出兩者，ID 不同；分別傳 direct message 時，回答的都是指定的那一個。
 - 記憶體只分享給其中一個時，另一個拿著同一個 handle 也不能取得。兩個方向都測。
 - `ffa-test-sp` 能傳 direct message 給 `ffa-test-sp2`。
+- 其中一個不經 FF-A，直接讀寫另一個的記憶體位址時，會被 Hafnium 擋下，資料也沒有改變。發動存取的一方會先在自己的頁表對應該位址，所以能擋下它的只有 Hafnium 的頁表（stage 2）。兩個方向都測。
 
 要再加一個 Secure Partition：
 
@@ -277,7 +278,7 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 
 限制：
 
-- 隔離測試涵蓋共享記憶體的取得；沒有測試 Secure Partition 略過 FF-A、直接存取別人的記憶體位址。
+- 直接存取的測試涵蓋 CPU 讀寫另一個 Secure Partition 的記憶體；沒有測試執行那裡的程式碼、由裝置存取（DMA），以及存取 Hafnium、TF-A 或非安全世界的記憶體。
 - QEMU 要用 `virtualization=on,gic-version=3,mte=on` 與支援 S-EL2 的 CPU（`./run.sh qemu` 已設定），最多 8 個 CPU；CI 測試 4 個。
 - 測試用 Secure Partition 處理訊息時，非安全世界的中斷會等待（manifest 的 `ns-interrupts-action`）。自己的 Secure Partition 若執行較久而要允許中斷，呼叫端要處理 `FFA_INTERRUPT`，並用 `FFA_RUN` 讓它繼續。
 - 測試涵蓋版本查詢、partition 查詢、direct message（兩種）與記憶體分享（`FFA_MEM_SHARE`）；`FFA_MEM_LEND` 與 notification 沒有測試。
