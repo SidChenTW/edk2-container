@@ -19,7 +19,7 @@ skip() { echo "SKIP  $1（$2）"; SKIP=$((SKIP+1)); }
 FFA_DIR=/work/ffa/$BUILD_TYPE
 
 echo "== 1. 映像內的工具 =="
-for t in gcc aarch64-linux-gnu-gcc iasl python3 git make qemu-system-aarch64 edk2-qemu gn ninja /usr/lib/llvm-22/bin/clang; do
+for t in gcc aarch64-linux-gnu-gcc iasl python3 git make qemu-system-aarch64 edk2-qemu websockify gn ninja /usr/lib/llvm-22/bin/clang; do
   if command -v "$t" >/dev/null; then ok "工具存在：$t"
   else bad "工具存在：$t" "EDK2 build 或 QEMU 測試需要它；缺少代表 Containerfile 套件清單被改壞或映像沒重建"; fi
 done
@@ -116,6 +116,34 @@ else
   else bad "多核心同時呼叫 FF-A（FfaMultiCore.efi）" "作業系統會從每個核心呼叫；若回覆混到或執行環境沒有分開，只用一個核心測試不會發現" "見 $LOG"; fi
   if grep -aq "FFA_STMM_PASS" "$LOG"; then ok "UEFI 呼叫 StandaloneMM 內的 MM driver（FfaStmmTest.efi）"
   else bad "UEFI 呼叫 StandaloneMM 內的 MM driver（FfaStmmTest.efi）" "StandaloneMM 的映像、HOB list、共用緩衝區位址分別由 EDK2、TF-A、manifest 提供，任何一處不一致都不會通；範例確認資料真的由 MM driver 處理過，且它能在請求之間保留狀態；不合法的呼叫也要返回，否則非安全世界的任何程式都能讓核心永遠停住" "見 $LOG"; fi
+fi
+
+echo "== 7. 圖形視窗（./run.sh gui）=="
+# 透過視窗的連線（與瀏覽器相同）輸入指令，確認鍵盤、畫面、密碼都有作用，且 DEBUG log 寫到檔案。
+GUI_ESP=$LOG_DIR/esp-gui
+GUI_LOG=$LOG_DIR/qemu-gui.log
+GUI_OUT=$LOG_DIR/gui.log
+if [ "${SKIP_QEMU:-0}" = 1 ]; then skip "圖形視窗" "SKIP_QEMU=1"
+elif [ ! -s "$FD" ] || [ ! -s "$SHELL_EFI" ]; then skip "圖形視窗" "韌體不存在，見第 5 節"
+else
+  rm -rf "$GUI_ESP" "$GUI_LOG" "$GUI_OUT"
+  QEMU_GUI=1 QEMU_LOG=$GUI_LOG ESP_DIR=$GUI_ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
+    </dev/null >>"$GUI_OUT" 2>&1 &
+  gui=$!
+  until grep -aq "Shell>" "$GUI_LOG" 2>/dev/null || ! kill -0 $gui 2>/dev/null; do sleep 1; done
+  sleep 2
+  password=$(sed -n 's/.*password=//p' "$GUI_OUT")
+
+  python3 /tests/vnc-type.py "wrong-pw" "x" >>"$GUI_OUT" 2>&1; rc=$?
+  if [ $rc -eq 2 ]; then ok "視窗拒絕錯誤的密碼"
+  else bad "視窗拒絕錯誤的密碼" "瀏覽器開啟的任何網頁都能連到本機的連接埠；沒有密碼的話，惡意網頁就能操作 UEFI Shell" "rc=$rc，見 $GUI_OUT"; fi
+
+  python3 /tests/vnc-type.py "$password" "fs0:FfaTest.efi" >>"$GUI_OUT" 2>&1; rc=$?
+  if [ $rc -eq 0 ]; then ok "視窗顯示 UEFI Shell，輸入後畫面有更新"
+  else bad "視窗顯示 UEFI Shell，輸入後畫面有更新" "韌體需要顯示裝置的 driver 才有畫面；否則視窗是全黑的，或停在開機畫面" "rc=$rc，見 $GUI_OUT"; fi
+  if timeout 30 sh -c "until grep -aq $MARKER '$GUI_LOG'; do sleep 1; done"; then ok "在視窗輸入的指令會由 UEFI Shell 執行，log 寫到檔案"
+  else bad "在視窗輸入的指令會由 UEFI Shell 執行，log 寫到檔案" "視窗要能操作才有用，而 log 要能另外查看，才能與 Shell 畫面分開" "沒看到 $MARKER，見 $GUI_LOG"; fi
+  kill $gui 2>/dev/null; wait $gui 2>/dev/null
 fi
 
 echo

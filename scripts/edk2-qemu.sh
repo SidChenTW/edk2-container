@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 用 QEMU 啟動編好的韌體並進入 UEFI Shell。用法: edk2-qemu [aarch64-ffa] [DEBUG|RELEASE]
 # 離開 QEMU：Ctrl-A 再按 X
+# QEMU_GUI=1（./run.sh gui）：UEFI Shell 顯示在瀏覽器視窗，DEBUG log 寫到檔案；離開：Ctrl-C
 set -euo pipefail
 TARGET=${1:-aarch64-ffa}
 BUILD_TYPE=${2:-${BUILD_TYPE:-DEBUG}}
@@ -22,6 +23,25 @@ done
 mkdir -p "$ESP_DIR/EFI/BOOT"
 cp "$SHELL_EFI" "$ESP_DIR/EFI/BOOT/BOOTAA64.EFI"
 cp "$FFA_DIR"/{Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp,MultiCore,StmmTest},ArmPsciMpServicesDxe,ArmMmCommunication}.efi "$ESP_DIR/"
+
+if [ "${QEMU_GUI:-0}" = 1 ]; then
+  LOG=${QEMU_LOG:-/work/qemu.log}
+  # 任何網頁都能連到本機的連接埠，所以除了 run.sh 只綁定 127.0.0.1，還要每次產生密碼（VNC 最多 8 個字元）。
+  # 密碼放在檔案與網址的 # 之後，不會出現在程序清單或伺服器紀錄
+  dir=$(mktemp -d)
+  password=$(python3 -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(8)), end="")')
+  printf %s "$password" > "$dir/password"
+  websockify --web /usr/share/novnc --unix-target "$dir/vnc" 6080 >"$dir/websockify.log" 2>&1 &
+  CONSOLE=(-display none -monitor none -serial "file:$LOG"
+    -object "secret,id=vnc,file=$dir/password" -vnc "unix:$dir/vnc,password-secret=vnc"
+    -device virtio-gpu-pci -device qemu-xhci -device usb-kbd)
+  echo "UEFI Shell 視窗：用瀏覽器開啟 http://127.0.0.1:6080/vnc.html#autoconnect=true&resize=scale&password=$password"
+  echo "DEBUG log：主機上的 work/qemu.log，可在另一個終端機執行 tail -f work/qemu.log"
+  echo "按 Ctrl-C 結束 QEMU"
+else
+  CONSOLE=(-nographic)
+fi
+
 # Hafnium 需要 S-EL2（virtualization=on 與支援的 CPU）、GICv3 與 MTE；CPU 最多 8 個，這裡用 4 個
-exec qemu-system-aarch64 -M virt,secure=on,virtualization=on,gic-version=3,mte=on -cpu neoverse-n2 -smp 4 -m 1024 -bios "$FD" -nographic -net none \
+exec qemu-system-aarch64 -M virt,secure=on,virtualization=on,gic-version=3,mte=on -cpu neoverse-n2 -smp 4 -m 1024 -bios "$FD" "${CONSOLE[@]}" -net none \
   -drive if=none,id=esp,format=raw,file=fat:rw:"$ESP_DIR" -device virtio-blk-pci,drive=esp

@@ -15,7 +15,7 @@ RUN case "$(dpkg --print-architecture)" in \
       git ca-certificates \
       device-tree-compiler libssl-dev \
       $cross \
-      qemu-system-arm \
+      qemu-system-arm novnc \
       clang-22 lld-22 llvm-22 generate-ninja ninja-build \
     && rm -rf /var/lib/apt/lists/*
 

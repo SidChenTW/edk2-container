@@ -4,14 +4,15 @@
 #   ./run.sh shell              進入互動 shell
 #   ./run.sh make [aarch64-ffa] [DEBUG|RELEASE]
 #   ./run.sh qemu [aarch64-ffa] [DEBUG|RELEASE]   用 QEMU 開機到 UEFI Shell
+#   ./run.sh gui  [aarch64-ffa] [DEBUG|RELEASE]   同上，Shell 顯示在瀏覽器視窗，DEBUG log 另存檔案
 #   ./run.sh test               環境驗證測試
 # 容器工具自動偵測，可用 CONTAINER_ENGINE=docker|podman 指定
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edk2-dev
 
-usage() { sed -n '2,8p' "$0"; exit 1; }
-case "${1:-}" in build|shell|make|qemu|test) ;; *) usage ;; esac
+usage() { sed -n '2,9p' "$0"; exit 1; }
+case "${1:-}" in build|shell|make|qemu|gui|test) ;; *) usage ;; esac
 
 detect_engine() {
   local e
@@ -77,5 +78,7 @@ case "$1" in
   shell) exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" ;;
   make)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" edk2-build "$@" ;;
   qemu)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" edk2-qemu "$@" ;;
+  # 只綁定 127.0.0.1，其他電腦連不到
+  gui)   shift; exec "$ENGINE" run "${RUN_OPTS[@]}" --publish 127.0.0.1:6080:6080 --env QEMU_GUI=1 "$IMAGE" edk2-qemu "$@" ;;
   test)  exec "$ENGINE" run "${RUN_OPTS[@]}" --volume "$PWD/tests:/tests$VOL_SUFFIX" "$IMAGE" bash /tests/env-test.sh ;;
 esac

@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (29 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (33 checks, including a QEMU boot, the FF-A test and the graphical window) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -108,12 +108,14 @@ edk2-container/
 │   ├── edk2-build.sh      # edk2-build command inside the container
 │   └── edk2-qemu.sh       # edk2-qemu command inside the container
 ├── tests/
-│   └── env-test.sh        # Environment validation tests (./run.sh test)
+│   ├── env-test.sh        # Environment validation tests (./run.sh test)
+│   └── vnc-type.py        # Test helper: types a command in the graphical window
 └── work/                  # Mounted at /work in the container (not in git)
     ├── edk2/              # EDK2 source and Build/ output
     ├── tf-a-<version>/    # TF-A source
     ├── hafnium-<version>/ # Hafnium source
-    ├── esp/               # Virtual disk for ./run.sh qemu (fs0: in UEFI)
+    ├── esp/               # Virtual disk for ./run.sh qemu and gui (fs0: in UEFI)
+    ├── qemu.log           # DEBUG log of ./run.sh gui
     └── ffa/               # Firmware output
 ```
 
@@ -136,6 +138,7 @@ Output: `work/ffa/DEBUG/QEMU_FFA.fd`
 | `./run.sh build` | Build the `edk2-dev` image. Re-run after changing `Containerfile`, `scripts/` or `ffa/` |
 | `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `aarch64-ffa DEBUG`; the build type can also come from `BUILD_TYPE` |
 | `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE]` | Boot the built firmware in QEMU to the UEFI Shell. Default: `aarch64-ffa DEBUG` |
+| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE]` | Same, but with the UEFI Shell in a [browser window](#graphical-window) and the DEBUG log in a file |
 | `./run.sh test` | Run the environment validation tests; exits non-zero if anything FAILs |
 | `./run.sh shell` | Open a bash shell in a container; the container is removed on `exit` |
 
@@ -169,12 +172,13 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 
 | Section | Checks | Why it matters |
 |---|---|---|
-| 1. Tools | gcc, aarch64 gcc, iasl, python3, git, make, QEMU, and clang, gn and ninja for Hafnium | Prerequisites for building and boot testing |
+| 1. Tools | gcc, aarch64 gcc, iasl, python3, git, make, QEMU, websockify, and clang, gn and ninja for Hafnium | Prerequisites for building and boot testing |
 | 2. AARCH64 toolchain | `GCC_AARCH64_PREFIX`, gcc target | x86_64 hosts need the cross compiler |
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
 | 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, and `FfaStmmTest.efi` to test calls to StandaloneMM; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
+| 7. Graphical window | Over the same connection a browser uses: a wrong password is refused, the screen updates, typed commands run in the UEFI Shell, and the log goes to a file | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -209,6 +213,20 @@ To boot it in QEMU to the UEFI Shell:
 ```
 
 Press `Ctrl-A` then `X` to quit QEMU. `work/esp/` on the host is `fs0:` in the Shell; put your own `.efi` files there before booting to run them.
+
+### Graphical window
+
+`./run.sh qemu` mixes the DEBUG log and the UEFI Shell in one terminal. To see them separately, use:
+
+```bash
+./run.sh gui                   # For RELEASE: ./run.sh gui aarch64-ffa RELEASE
+```
+
+- UEFI Shell: open the URL the command prints in a browser to see the screen and type commands. The DEBUG log does not appear here. The handle on the left edge is noVNC's menu; drag it to the right edge if it covers text.
+- DEBUG log: in `work/qemu.log`, rewritten on every boot. To follow it live, run `tail -f work/qemu.log` in another terminal. The firmware also sends Shell output to the serial port, so the log still contains it.
+- Press `Ctrl-C` in the terminal running the command to quit QEMU.
+
+The window uses port 6080 on the host, bound to `127.0.0.1` only, so other computers cannot connect; the password in the URL changes on every boot. UEFI uses a US keyboard layout.
 
 ### Using ArmFfaLib in your own programs
 
