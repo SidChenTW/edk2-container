@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<title>UEFI Shell | DEBUG log</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #000; color: #ccc; }
+  body { display: flex; }
+  /* 拖曳左半的右下角可以調整兩邊的寬度 */
+  #shell { width: 50%; min-width: 10%; max-width: 90%; resize: horizontal; overflow: hidden; }
+  #log { flex: 1; min-width: 0; margin: 0; padding: 0 8px; overflow: auto; overflow-anchor: none; border-left: 4px solid #555;
+         font: 12px/1.4 monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #status { position: fixed; top: 0; left: 0; padding: 4px 8px; background: #a00; color: #fff; }
+</style>
+<div id="shell"></div>
+<pre id="log"></pre>
+<div id="status" hidden></div>
+<script type="module">
+  import RFB from "/core/rfb.js";
+
+  const password = new URLSearchParams(location.hash.slice(1)).get("password") ?? "";
+  const fail = (text) => { const s = document.getElementById("status"); s.textContent = text; s.hidden = false; };
+
+  const rfb = new RFB(document.getElementById("shell"), `ws://${location.host}/websockify`, { credentials: { password } });
+  rfb.scaleViewport = true;
+  rfb.background = "#000";
+  rfb.addEventListener("connect", () => rfb.focus());
+  rfb.addEventListener("credentialsrequired", () => fail("網址缺少密碼，請使用 ./run.sh gui 印出的完整網址"));
+  rfb.addEventListener("securityfailure", () => fail("密碼錯誤，請使用 ./run.sh gui 印出的網址"));
+  rfb.addEventListener("disconnect", () => { if (document.getElementById("status").hidden) fail("QEMU 已結束"); });
+
+  // 停在最底部時才跟著捲動，往上翻閱時不會被拉走。調整寬度會重新折行，所以也要重新捲到底
+  const log = document.getElementById("log");
+  let follow = true;
+  const scroll = () => { if (follow) log.scrollTop = log.scrollHeight; };
+  log.addEventListener("scroll", () => { follow = log.scrollHeight - log.scrollTop - log.clientHeight < 20; });
+  new ResizeObserver(scroll).observe(log);
+
+  const response = await fetch("/log", { headers: { Authorization: `Bearer ${password}` } });
+  if (response.ok) {
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      // 去掉終端機控制碼；結尾若是不完整的控制碼，留到下一次處理
+      let text = rest + value;
+      rest = text.match(/\x1b(\[[0-9;?=]*)?$/)?.[0] ?? "";
+      text = text.slice(0, text.length - rest.length).replace(/\x1b\[[0-9;?=]*[A-Za-z]|\r/g, "");
+      log.append(text);
+      scroll();
+    }
+  }
+</script>
+</html>

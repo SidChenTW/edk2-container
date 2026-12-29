@@ -51,8 +51,8 @@ jobs:
       - name: Graphical window is reachable from this host only
         run: |
           ./run.sh gui &
-          curl --retry 30 --retry-delay 1 --retry-all-errors -m 5 -fsS -o /dev/null http://127.0.0.1:6080/vnc.html
-          if curl -sS -m 5 -o /dev/null "http://$(hostname -I | cut -d' ' -f1):6080/vnc.html"; then exit 1; fi
+          curl --retry 30 --retry-delay 1 --retry-all-errors -m 5 -fsS -o /dev/null http://127.0.0.1:6080/
+          if curl -sS -m 5 -o /dev/null "http://$(hostname -I | cut -d' ' -f1):6080/"; then exit 1; fi
           "$CONTAINER_ENGINE" stop $("$CONTAINER_ENGINE" ps -q)
       - name: Upload test logs
         if: failure()
@@ -106,6 +106,6 @@ jobs:
         run: |
           cd ~/edk2-container
           ./run.sh gui &
-          curl --retry 30 --retry-delay 1 --retry-all-errors -m 5 -fsS -o /dev/null http://127.0.0.1:6080/vnc.html
-          if curl -sS -m 5 -o /dev/null "http://$(hostname -I | cut -d' ' -f1):6080/vnc.html"; then exit 1; fi
+          curl --retry 30 --retry-delay 1 --retry-all-errors -m 5 -fsS -o /dev/null http://127.0.0.1:6080/
+          if curl -sS -m 5 -o /dev/null "http://$(hostname -I | cut -d' ' -f1):6080/"; then exit 1; fi
           "$CONTAINER_ENGINE" stop $("$CONTAINER_ENGINE" ps -q)

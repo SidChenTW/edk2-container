@@ -28,6 +28,8 @@ RUN python3 -m venv /opt/tf-a-venv && /opt/tf-a-venv/bin/pip install --no-cache-
 COPY scripts/edk2-build.sh /usr/local/bin/edk2-build
 COPY scripts/edk2-qemu.sh /usr/local/bin/edk2-qemu
 RUN chmod +x /usr/local/bin/edk2-build /usr/local/bin/edk2-qemu
+# ./run.sh gui 的網頁
+COPY scripts/edk2-gui.py scripts/edk2-gui.html /usr/local/lib/edk2-gui/
 # FF-A 的測試用 Secure Partition 與 UEFI 測試程式（edk2-build aarch64-ffa）
 COPY ffa /usr/local/share/ffa
 
