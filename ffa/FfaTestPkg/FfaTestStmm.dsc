@@ -55,6 +55,8 @@
 
 [LibraryClasses.common.MM_CORE_STANDALONE]
   ArmFfaLib|MdeModulePkg/Library/ArmFfaLib/ArmFfaStandaloneMmCoreLib.inf
+  # 請求被拒絕時，讓呼叫端收到錯誤，而不是停在 StandaloneMM 裡
+  ArmSvcLib|FfaTestPkg/StmmSvcLib/StmmSvcLib.inf
   ArmTransferListLib|ArmPkg/Library/ArmTransferListLib/ArmTransferListLib.inf
   HobLib|StandaloneMmPkg/Library/StandaloneMmCoreHobLib/StandaloneMmCoreHobLib.inf
   MemoryAllocationLib|StandaloneMmPkg/Library/StandaloneMmCoreMemoryAllocationLib/StandaloneMmCoreMemoryAllocationLib.inf

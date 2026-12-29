@@ -17,15 +17,23 @@
   FfaStmmTest.h
 
 [Packages]
+  ArmPkg/ArmPkg.dec
+  MdeModulePkg/MdeModulePkg.dec
   MdePkg/MdePkg.dec
 
 [LibraryClasses]
+  ArmFfaLib
+  ArmSmcLib
   BaseLib
   BaseMemoryLib
   MemoryAllocationLib
+  PcdLib
   UefiApplicationEntryPoint
   UefiBootServicesTableLib
   UefiLib
 
 [Protocols]
   gEfiMmCommunication2ProtocolGuid
+
+[FixedPcd]
+  gArmTokenSpaceGuid.PcdMmBufferBase

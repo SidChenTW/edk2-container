@@ -290,7 +290,7 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 | 3. 檢查緩衝區位址，依 GUID 找到 MM driver | StandaloneMM | EDK2 |
 | 4. 處理資料，直接寫回同一個緩衝區 | MM driver | `ffa/FfaTestPkg/FfaStmmTestMm.c` |
 
-`FfaStmmTest.efi` 分別送出 16 byte 與用滿整個緩衝區（64 KB）的資料，確認每個 byte 都被反相，且 driver 的計數在兩次請求之間有保留。`RELEASE` 版另外確認沒有 driver 登記的 GUID 不會被處理。
+`FfaStmmTest.efi` 分別送出 16 byte 與用滿整個緩衝區（64 KB）的資料，確認每個 byte 都被反相，且 driver 的計數在兩次請求之間有保留。接著略過這個 protocol 直接發 FF-A 呼叫（例如給錯緩衝區位址），確認都會被拒絕並返回，之後的請求仍正常。`RELEASE` 版另外確認沒有 driver 登記的 GUID 不會被處理。
 
 要加入自己的 MM driver：
 
@@ -303,7 +303,7 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 限制：
 
 - 沒有 UEFI 變數服務；變數仍由原本的 driver 處理。
-- 請只透過 `EFI_MM_COMMUNICATION2_PROTOCOL` 呼叫。自己發 direct message 並給錯緩衝區位址時，StandaloneMM 會拒絕，但它用 `FFA_ERROR` 回覆，而 Hafnium `v2.16.0` 不接受，結果該核心不會返回，StandaloneMM 也不能再使用。
+- 自己發 direct message 而被拒絕時，回覆的 x3 是負的 FF-A 錯誤碼；成功時是 `0xC4000061`。EDK2 原本用 Hafnium `v2.16.0` 不接受的 `FFA_ERROR` 回覆，呼叫的核心會永遠停住，所以由 `ffa/FfaTestPkg/StmmSvcLib/` 換掉。EDK2 的 `ArmMmCommunication.efi` 不檢查 x3。
 - `DEBUG` 版的 StandaloneMM 收到沒有 driver 登記的 GUID 時會 ASSERT 並停住，所以這項只在 `RELEASE` 測試。MM driver 的處理函式回傳錯誤碼時也一樣，請把錯誤放在回覆的資料內。
 
 ### FF-A 的限制

@@ -290,7 +290,7 @@ QEMU boots with 4 CPUs. UEFI itself uses only the boot CPU and starts the others
 | 3. Check the buffer address and find the MM driver by GUID | StandaloneMM | EDK2 |
 | 4. Process the data and write it back to the same buffer | MM driver | `ffa/FfaTestPkg/FfaStmmTestMm.c` |
 
-`FfaStmmTest.efi` sends 16 bytes, then enough to fill the whole buffer (64 KB), and checks that every byte was inverted and that the driver kept its request count between the two. `RELEASE` builds also check that a GUID with no registered driver is not handled.
+`FfaStmmTest.efi` sends 16 bytes, then enough to fill the whole buffer (64 KB), and checks that every byte was inverted and that the driver kept its request count between the two. It then bypasses the protocol with raw FF-A calls (such as a wrong buffer address) and checks that each is rejected and returns, and that later requests still work. `RELEASE` builds also check that a GUID with no registered driver is not handled.
 
 To add your own MM driver:
 
@@ -303,7 +303,7 @@ The shared buffer is at `0x5fe00000`. To change its address or size, change `ffa
 Limitations:
 
 - There is no UEFI variable service; variables are still handled by the original driver.
-- Call it only through `EFI_MM_COMMUNICATION2_PROTOCOL`. If you send your own direct message with a wrong buffer address, StandaloneMM rejects it, but replies with `FFA_ERROR`, which Hafnium `v2.16.0` does not accept. That CPU then never returns, and StandaloneMM can no longer be used.
+- If you send your own direct message and it is rejected, x3 of the reply is a negative FF-A error code; on success it is `0xC4000061`. EDK2 itself replies with `FFA_ERROR`, which Hafnium `v2.16.0` does not accept, so the calling CPU would hang forever; `ffa/FfaTestPkg/StmmSvcLib/` replaces that reply. EDK2's `ArmMmCommunication.efi` does not check x3.
 - A `DEBUG` StandaloneMM hits an ASSERT and stops when it receives a GUID with no registered driver, so this is tested only in `RELEASE`. The same happens if an MM driver's handler returns an error code, so put errors in the reply data instead.
 
 ### FF-A limitations

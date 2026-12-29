@@ -8,9 +8,15 @@
 
 #include <Uefi.h>
 #include <PiDxe.h>
+#include <IndustryStandard/ArmFfaPartInfo.h>
+#include <IndustryStandard/ArmFfaSvc.h>
+#include <IndustryStandard/ArmMmSvc.h>
+#include <Library/ArmFfaLib.h>
+#include <Library/ArmSmcLib.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/PcdLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Library/UefiLib.h>
 #include <Protocol/MmCommunication2.h>
@@ -97,6 +103,79 @@ Done:
   return Status;
 }
 
+/**
+  略過 MM Communicate，直接發 FF-A 呼叫，確認 StandaloneMM 不接受時會返回並回報錯誤。
+
+  為什麼重要：非安全世界的任何程式都能發這些呼叫。若 StandaloneMM 沒有返回，該核心就永遠停住，其他核心也不能再使用它。
+
+  @param[in]  MaxSize  共用緩衝區的大小
+
+  @retval EFI_SUCCESS  全部被拒絕，而且都有返回
+  @retval Others       失敗
+**/
+STATIC
+EFI_STATUS
+CheckRejection (
+  IN UINTN  MaxSize
+  )
+{
+  EFI_STATUS              Status;
+  EFI_FFA_PART_INFO_DESC  Stmm;
+  ARM_SMC_ARGS            Args;
+  UINT16                  MyId;
+  UINTN                   Index;
+  UINT64                  Buffer;
+
+  // 依序是一般記憶體、StandaloneMM 自己的程式碼與 heap、放不下標頭的緩衝區結尾
+  UINT64  BadAddress[] = {
+    0x40000000, 0x0e800000, 0x0ea00000, 0
+  };
+
+  Buffer                                  = FixedPcdGet64 (PcdMmBufferBase);
+  BadAddress[ARRAY_SIZE (BadAddress) - 1] = Buffer + MaxSize - 1;
+
+  Status = ArmFfaLibGetPartitionInfo (&gEfiMmCommunication2ProtocolGuid, &Stmm);
+  if (!EFI_ERROR (Status)) {
+    Status = ArmFfaLibPartitionIdGet (&MyId);
+  }
+
+  if (EFI_ERROR (Status)) {
+    Print (L"Finding StandaloneMM: %r\n", Status);
+    return Status;
+  }
+
+  for (Index = 0; Index < ARRAY_SIZE (BadAddress); Index++) {
+    ZeroMem (&Args, sizeof (Args));
+    Args.Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_REQ_AARCH64;
+    Args.Arg1 = ((UINTN)MyId << 16) | Stmm.PartitionId;
+    Args.Arg3 = BadAddress[Index];
+    ArmCallSmc (&Args);
+    Print (L"Bad buffer address 0x%lx: x0 0x%lx, x3 %ld\n", BadAddress[Index], Args.Arg0, Args.Arg3);
+    if ((Args.Arg0 != ARM_FID_FFA_MSG_SEND_DIRECT_RESP_AARCH64) || ((INT32)Args.Arg3 != ARM_FFA_RET_DENIED)) {
+      return EFI_DEVICE_ERROR;
+    }
+  }
+
+  // StandaloneMM 只支援 64 位元的請求；32 位元的也要得到 32 位元的回覆
+  ZeroMem (&Args, sizeof (Args));
+  Args.Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_REQ_AARCH32;
+  Args.Arg1 = ((UINTN)MyId << 16) | Stmm.PartitionId;
+  Args.Arg3 = Buffer;
+  ArmCallSmc (&Args);
+  Print (L"32-bit request: x0 0x%lx, x3 %d\n", Args.Arg0, (INT32)Args.Arg3);
+  if ((Args.Arg0 != ARM_FID_FFA_MSG_SEND_DIRECT_RESP_AARCH32) || ((INT32)Args.Arg3 != ARM_FFA_RET_INVALID_PARAMETERS)) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  // 沒有帶請求就讓它執行：應該回到等待
+  ZeroMem (&Args, sizeof (Args));
+  Args.Arg0 = ARM_FID_FFA_RUN;
+  Args.Arg1 = (UINTN)Stmm.PartitionId << 16;
+  ArmCallSmc (&Args);
+  Print (L"FFA_RUN without a request: x0 0x%lx\n", Args.Arg0);
+  return (Args.Arg0 == ARM_FID_FFA_WAIT) ? EFI_SUCCESS : EFI_DEVICE_ERROR;
+}
+
 EFI_STATUS
 EFIAPI
 FfaStmmTestEntry (
@@ -153,7 +232,24 @@ FfaStmmTestEntry (
     goto Done;
   }
 
-  // 3. 沒有 driver 登記的 GUID：資料不應該被處理。
+  // 3. 不合法的呼叫要被拒絕，而且之後的請求仍正常
+  Status = CheckRejection (MaxSize);
+  if (EFI_ERROR (Status)) {
+    goto Done;
+  }
+
+  Status = Request (&mTestGuid, 16, TRUE, &First);
+  if (EFI_ERROR (Status)) {
+    goto Done;
+  }
+
+  if (First != Second + 1) {
+    Print (L"A rejected request reached the MM driver\n");
+    Status = EFI_DEVICE_ERROR;
+    goto Done;
+  }
+
+  // 4. 沒有 driver 登記的 GUID：資料不應該被處理。
   //    DEBUG 版的 StandaloneMM 遇到這種請求會 ASSERT 並停住（EDK2 的 Mmi.c），之後的呼叫都不會回來，所以只在 RELEASE 測
 #ifdef MDEPKG_NDEBUG
   Status = Request (&mUnknownGuid, 16, FALSE, &Unknown);

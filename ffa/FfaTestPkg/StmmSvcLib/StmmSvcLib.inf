@@ -1,0 +1,20 @@
+## @file
+#  只給 StandaloneMmCore 使用的 ArmSvcLib：請求被拒絕時，把 Hafnium 不接受的 FFA_ERROR 換成正常的回覆。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = StmmSvcLib
+  FILE_GUID                      = 3c9b7f42-08d1-4e65-a2f3-91d64b7e0c58
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = ArmSvcLib|MM_CORE_STANDALONE
+
+[Sources]
+  StmmSvc.S
+  StmmSvcLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
