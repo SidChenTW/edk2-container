@@ -90,7 +90,8 @@ elif [ ! -s "$SHELL_EFI" ]; then bad "Shell.efi 存在" "開機測試要用它�
 else
   rm -rf "$ESP"; mkdir -p "$ESP"
   printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' fs0:FfaMemShare.efi fs0:FfaDirectMsg2.efi fs0:FfaMultiSp.efi \
-    'load fs0:ArmPsciMpServicesDxe.efi' fs0:FfaMultiCore.efi 'reset -s' > "$ESP/startup.nsh"
+    'load fs0:ArmPsciMpServicesDxe.efi' fs0:FfaMultiCore.efi \
+    'load fs0:ArmMmCommunication.efi' fs0:FfaStmmTest.efi 'reset -s' > "$ESP/startup.nsh"
   ESP_DIR=$ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
     </dev/null >"$LOG" 2>&1
   rc=$?
@@ -113,6 +114,8 @@ else
   else bad "兩個 Secure Partition 各自可定址且彼此隔離（FfaMultiSp.efi）" "分成多個 Secure Partition 的目的就是隔離；若其中一個能取得只分享給另一個的記憶體，分開就沒有意義" "見 $LOG"; fi
   if grep -aq "FFA_MULTI_CORE_PASS" "$LOG"; then ok "多核心同時呼叫 FF-A（FfaMultiCore.efi）"
   else bad "多核心同時呼叫 FF-A（FfaMultiCore.efi）" "作業系統會從每個核心呼叫；若回覆混到或執行環境沒有分開，只用一個核心測試不會發現" "見 $LOG"; fi
+  if grep -aq "FFA_STMM_PASS" "$LOG"; then ok "UEFI 呼叫 StandaloneMM 內的 MM driver（FfaStmmTest.efi）"
+  else bad "UEFI 呼叫 StandaloneMM 內的 MM driver（FfaStmmTest.efi）" "StandaloneMM 的映像、HOB list、共用緩衝區位址分別由 EDK2、TF-A、manifest 提供，任何一處不一致都不會通；範例確認資料真的由 MM driver 處理過，且它能在請求之間保留狀態" "見 $LOG"; fi
 fi
 
 echo

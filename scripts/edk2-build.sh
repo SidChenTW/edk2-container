@@ -100,6 +100,11 @@ build_aarch64_ffa() {
     git -C "$TFA_DIR.partial" submodule update --init --depth 1 contrib/dtc   # 提供 libfdt，其他 submodule 用不到
     mv "$TFA_DIR.partial" "$TFA_DIR"
   fi
+  # 提供 tlc：把 StandaloneMM 與它的 HOB list 包成 Hafnium 能讀的格式。版本由 TF-A 指定
+  if [ ! -e "$TFA_DIR/contrib/libtl/tlc" ]; then
+    git -C "$TFA_DIR" config submodule.libtl.url https://github.com/TF-Shared/transfer-list-library.git   # GitHub 鏡像
+    git -C "$TFA_DIR" submodule update --init --depth 1 contrib/libtl
+  fi
 
   if [ ! -e "$HAFNIUM_DIR/.git" ]; then
     rm -rf "$HAFNIUM_DIR.partial"
@@ -118,14 +123,20 @@ build_aarch64_ffa() {
   # FfaTestPkg.dsc 引用未修改的 ArmVirtQemuKernel.dsc，輸出目錄也沿用它的
   PACKAGES_PATH=$EDK2_DIR:$FFA_SRC \
     build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p FfaTestPkg/FfaTestPkg.dsc
+  # StandaloneMM 是另一個 Secure Partition 的映像，與 UEFI 分開編譯
+  PACKAGES_PATH=$EDK2_DIR:$FFA_SRC \
+    build -a AARCH64 -t "$TOOLCHAIN" -b "$BUILD_TYPE" -n "$JOBS" -p FfaTestPkg/FfaTestStmm.dsc
 
   mkdir -p "$out"
   build_sp ffa-test-sp 0x0e400000
   build_sp ffa-test-sp2 0x0e600000
+  cp "Build/FfaTestStmm/${BUILD_TYPE}_${TOOLCHAIN}/FV/STMM.Fv" "$out/stmm.bin"
 
-  printf '{ "ffa-test-sp": { "image": "%s", "pm": "%s" }, "ffa-test-sp2": { "image": "%s", "pm": "%s" } }\n' \
+  # stmm 用 tl_pkg 格式，因為 sptool 預設的格式不能附上 HOB list
+  printf '{ "ffa-test-sp": { "image": "%s", "pm": "%s" }, "ffa-test-sp2": { "image": "%s", "pm": "%s" }, "stmm": { "image": "%s", "pm": "%s", "package": "tl_pkg" } }\n' \
     "$out/ffa-test-sp.bin" "$FFA_SRC/sp/ffa-test-sp.dts" \
-    "$out/ffa-test-sp2.bin" "$FFA_SRC/sp/ffa-test-sp2.dts" > "$out/sp-layout.json"
+    "$out/ffa-test-sp2.bin" "$FFA_SRC/sp/ffa-test-sp2.dts" \
+    "$out/stmm.bin" "$FFA_SRC/sp/stmm.dts" > "$out/sp-layout.json"
 
   # Hafnium 會使用 PAuth、MTE 與 SVE，TF-A 沒有開放的話，它執行到時會當掉。
   # PROGRAMMABLE_RESET_ADDRESS=1 讓核心每次啟動都重設 SCTLR_EL3。QEMU 平台的 CPU_OFF 不會重置核心，只是等待再次啟動；
@@ -133,6 +144,7 @@ build_aarch64_ffa() {
   # host-poetry 設為空：TF-A 預設用 poetry 準備 Python 套件，這裡改用映像內的 venv
   make -C "$TFA_DIR" -j"$JOBS" CROSS_COMPILE=aarch64-linux-gnu- PLAT=qemu DEBUG="$debug" BUILD_BASE="$out/tf-a" \
     host-poetry= PYTHON=/opt/tf-a-venv/bin/python3 \
+    TLCTOOL="env PYTHONPATH=$TFA_DIR/contrib/libtl/tlc /opt/tf-a-venv/bin/python3 -m tlc" \
     SPD=spmd SPMD_SPM_AT_SEL2=1 QEMU_USE_GIC_DRIVER=QEMU_GICV3 \
     BRANCH_PROTECTION=1 CTX_INCLUDE_PAUTH_REGS=2 PROGRAMMABLE_RESET_ADDRESS=1 \
     ENABLE_FEAT_MTE2=2 ENABLE_SVE_FOR_SWD=1 \
@@ -142,7 +154,7 @@ build_aarch64_ffa() {
     BL33="$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd" \
     all fip
   cp "$out/tf-a/qemu/${BUILD_TYPE,,}/qemu_fw.bios" "$out/QEMU_FFA.fd"
-  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"{Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp,MultiCore},ArmPsciMpServicesDxe}.efi "$out/"
+  cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"{Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp,MultiCore,StmmTest},ArmPsciMpServicesDxe,ArmMmCommunication}.efi "$out/"
 }
 
 build_aarch64_ffa

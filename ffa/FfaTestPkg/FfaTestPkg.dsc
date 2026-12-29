@@ -13,6 +13,13 @@
   ArmFfaLib|MdeModulePkg/Library/ArmFfaLib/ArmFfaDxeLib.inf
   ArmFfaMemMgmtLib|MdePkg/Library/ArmFfaMemMgmtLib/ArmFfaMemMgmtLib.inf
   ArmSvcLib|MdePkg/Library/ArmSvcLib/ArmSvcLib.inf
+  # 把 UEFI 與 StandaloneMM 的共用緩衝區（下面的 PcdMmBufferBase）標示為保留
+  MemoryInitPeiLib|FfaTestPkg/StmmMemoryInitLib/StmmMemoryInitLib.inf
+
+[PcdsFixedAtBuild]
+  # 與 ffa/sp/stmm.dts 的 ns_comm_buffer 相同
+  gArmTokenSpaceGuid.PcdMmBufferBase|0x5fe00000
+  gArmTokenSpaceGuid.PcdMmBufferSize|0x10000
 
 [PcdsDynamicExDefault]
   # 由 ArmFfaLib 在開機時填入，讓所有模組共用同一組 RX/TX buffer
@@ -37,6 +44,10 @@
   FfaTestPkg/FfaDirectMsg2.inf
   FfaTestPkg/FfaMultiSp.inf
   FfaTestPkg/FfaMultiCore.inf
+  FfaTestPkg/FfaStmmTest.inf
+
+  # 提供 MM Communicate，用 FF-A 通知 StandaloneMM。沒有放進韌體，使用前在 Shell 用 load 載入
+  ArmPkg/Drivers/MmCommunicationDxe/MmCommunication.inf
 
   # 提供 MP Services，讓 UEFI 程式能使用其他核心。韌體沒有它需要的 CPU 清單，由替換的 HobLib 提供。
   # 沒有放進韌體，使用前在 Shell 用 load 載入

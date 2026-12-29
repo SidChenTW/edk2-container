@@ -1,0 +1,45 @@
+## @file
+#  取代 ArmVirtMemoryInitPeiLib：把 UEFI 與 StandaloneMM 的共用緩衝區標示為保留。
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = StmmMemoryInitLib
+  FILE_GUID                      = c5a7e0d3-9b1f-4d62-8a34-7f20be61c98d
+  MODULE_TYPE                    = SEC
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = MemoryInitPeiLib
+
+[Sources]
+  StmmMemoryInitLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  ArmPkg/ArmPkg.dec
+  ArmVirtPkg/ArmVirtPkg.dec
+  UefiCpuPkg/UefiCpuPkg.dec
+
+[LibraryClasses]
+  ArmMmuLib
+  ArmVirtMemInfoLib
+  BaseLib
+  DebugLib
+  HobLib
+  PcdLib
+
+[Guids]
+  gArmVirtSystemMemorySizeGuid
+
+[FeaturePcd]
+  gEmbeddedTokenSpaceGuid.PcdPrePiProduceMemoryTypeInformationHob
+
+[FixedPcd]
+  gArmTokenSpaceGuid.PcdMmBufferBase
+  gArmTokenSpaceGuid.PcdMmBufferSize
+
+[Pcd]
+  gArmTokenSpaceGuid.PcdSystemMemoryBase

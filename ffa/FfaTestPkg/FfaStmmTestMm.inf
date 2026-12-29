@@ -1,0 +1,28 @@
+## @file
+#  StandaloneMM 內的測試用 MM driver。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = FfaStmmTestMm
+  FILE_GUID                      = 4e9f6d1b-0c52-4a7e-b1c8-93d7a05e2f64
+  MODULE_TYPE                    = MM_STANDALONE
+  VERSION_STRING                 = 1.0
+  PI_SPECIFICATION_VERSION       = 0x00010032
+  ENTRY_POINT                    = FfaStmmTestMmEntry
+
+[Sources]
+  FfaStmmTest.h
+  FfaStmmTestMm.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  MmServicesTableLib
+  StandaloneMmDriverEntryPoint
+
+[Depex]
+  TRUE
