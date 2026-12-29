@@ -111,7 +111,7 @@ else
   if grep -aq "FFA_DIRECT_MSG2_PASS" "$LOG"; then ok "用 UUID 指定服務並收發 direct message 2（FfaDirectMsg2.efi）"
   else bad "用 UUID 指定服務並收發 direct message 2（FfaDirectMsg2.efi）" "UEFI、TF-A 與 Secure Partition 都要支援 FF-A 1.2 才會通；範例確認 14 個暫存器都送達，且 UUID 不符時會被拒絕" "見 $LOG"; fi
   if grep -aq "FFA_MULTI_SP_PASS" "$LOG"; then ok "兩個 Secure Partition 各自可定址且彼此隔離（FfaMultiSp.efi）"
-  else bad "兩個 Secure Partition 各自可定址且彼此隔離（FfaMultiSp.efi）" "分成多個 Secure Partition 的目的就是隔離；若其中一個能取得只分享給另一個的記憶體，分開就沒有意義" "見 $LOG"; fi
+  else bad "兩個 Secure Partition 各自可定址且彼此隔離（FfaMultiSp.efi）" "分成多個 Secure Partition 的目的就是隔離；若其中一個能取得只分享給另一個的記憶體，或直接讀寫另一個的記憶體，分開就沒有意義" "見 $LOG"; fi
   if grep -aq "FFA_MULTI_CORE_PASS" "$LOG"; then ok "多核心同時呼叫 FF-A（FfaMultiCore.efi）"
   else bad "多核心同時呼叫 FF-A（FfaMultiCore.efi）" "作業系統會從每個核心呼叫；若回覆混到或執行環境沒有分開，只用一個核心測試不會發現" "見 $LOG"; fi
   if grep -aq "FFA_STMM_PASS" "$LOG"; then ok "UEFI 呼叫 StandaloneMM 內的 MM driver（FfaStmmTest.efi）"

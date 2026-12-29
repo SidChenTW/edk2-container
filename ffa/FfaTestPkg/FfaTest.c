@@ -1,5 +1,5 @@
 /** @file
-  從 UEFI 驗證 FF-A：查版本、找到測試用 Secure Partition、收發 direct message。
+  從 UEFI 驗證 FF-A：查版本、找到測試用 Secure Partition、確認不能冒充別人傳訊息、收發 direct message。
 
   直接用 ArmSmcLib 發 SMC，不經過 ArmFfaLib（用 ArmFfaLib 的版本是 FfaLibTest.c）。
   每個系統只能登記一組 RX/TX buffer，開機後已由韌體內的 ArmFfaLib 登記，所以測試期間先換成自己的，結束前換回。
@@ -134,6 +134,40 @@ FindPartition (
   return UnmapRxTx () && Found;
 }
 
+/**
+  確認非安全世界不能冒充 Secure Partition 傳送 direct message。
+
+  Secure Partition 靠傳送端 ID 判斷是誰在要求服務。若 UEFI 或作業系統能填別人的 ID，就能取得只給那個 partition 的服務。
+  ArmFfaLib 會自動填入正確的 ID，所以只有直接發 SMC 才能測。
+
+  @param[in] SpId  收件的 Secure Partition
+
+  @retval TRUE   被拒絕
+  @retval FALSE  沒有被拒絕，或失敗的原因不符
+**/
+STATIC
+BOOLEAN
+CheckSpoofedSender (
+  IN UINT16  SpId
+  )
+{
+  ARM_SMC_ARGS  Args;
+  UINT16        FakeId;
+
+  // Hafnium 依序編號，下一個是另一個實際存在的 Secure Partition（ffa-test-sp2）
+  FakeId = SpId + 1;
+
+  ZeroMem (&Args, sizeof (Args));
+  Args.Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_REQ;
+  Args.Arg1 = (UINT32)PACK_PARTITION_ID_INFO (FakeId, SpId);
+  Args.Arg3 = 0x1122334455667788;
+  Args.Arg4 = 0xA5A5;
+  ArmCallSmc (&Args);
+
+  Print (L"Message pretending to be 0x%04x: x0=0x%lx x2=%d\n", FakeId, Args.Arg0, (INT32)Args.Arg2);
+  return ((UINT32)Args.Arg0 == ARM_FID_FFA_ERROR) && ((INT32)Args.Arg2 == ARM_FFA_RET_INVALID_PARAMETERS);
+}
+
 EFI_STATUS
 EFIAPI
 UefiMain (
@@ -199,6 +233,12 @@ UefiMain (
   }
 
   Print (L"Secure partition: 0x%04x\n", SpId);
+
+  // 接著用正確的 ID 傳相同的內容會成功，證明這裡被拒絕是因為傳送端 ID
+  if (!CheckSpoofedSender (SpId)) {
+    Print (L"Spoofed sender was not refused\n");
+    goto Fail;
+  }
 
   ZeroMem (&Args, sizeof (Args));
   Args.Arg0 = ARM_FID_FFA_MSG_SEND_DIRECT_REQ;
