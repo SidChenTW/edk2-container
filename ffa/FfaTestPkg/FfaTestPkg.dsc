@@ -36,3 +36,11 @@
   FfaTestPkg/FfaMemShare.inf
   FfaTestPkg/FfaDirectMsg2.inf
   FfaTestPkg/FfaMultiSp.inf
+  FfaTestPkg/FfaMultiCore.inf
+
+  # 提供 MP Services，讓 UEFI 程式能使用其他核心。韌體沒有它需要的 CPU 清單，由替換的 HobLib 提供。
+  # 沒有放進韌體，使用前在 Shell 用 load 載入
+  ArmPkg/Drivers/ArmPsciMpServicesDxe/ArmPsciMpServicesDxe.inf {
+    <LibraryClasses>
+      HobLib|FfaTestPkg/MpCoreInfoHobLib/MpCoreInfoHobLib.inf
+  }

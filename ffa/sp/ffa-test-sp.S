@@ -4,9 +4,11 @@
  * - 一般的 direct message：把 x3 反相、其餘 payload 原樣送回，讓呼叫端確認訊息真的經過安全世界。
  *   只用暫存器、不碰記憶體，所以多核心可共用同一份程式碼。
  * - x4 = SP_CMD_MEM_INVERT：x3 是共享記憶體的 handle，交給 ffa-test-sp-mem.c 處理，x3 送回結果。
- *   只有開機核心設定了 stack 與 MMU，其他核心會回 NOT_SUPPORTED。
+ *   只有開機核心有 stack，其他核心會回 NOT_SUPPORTED。
  * - x4 = SP_CMD_GET_ID：x3 送回自己的 partition ID（向 Hafnium 查詢），x4 送回傳送端的 ID。
  * - x4 = SP_CMD_RELAY：由自己傳送 SP_CMD_GET_ID 給 x3 指定的 Secure Partition，把它的 x3、x4 送回。
+ * - x4 = SP_CMD_HOLD：停在這裡，直到另一個核心送來 SP_CMD_RELEASE（x3 送回 1）或約 1 秒後逾時（x3 送回 0）。
+ *   用來驗證多個核心能否同時在同一個 Secure Partition 內執行。
  * - Direct message 2（FF-A 1.2）：把 payload x4-x17 全部反相送回。x2、x3 是服務的 UUID，
  *   Hafnium 會拒絕不屬於這個 partition 的 UUID；這裡只有一個服務，所以不用再比對。
  *
@@ -25,6 +27,8 @@
 #define SP_CMD_MEM_INVERT         0x4D454D31
 #define SP_CMD_GET_ID             0x49444731
 #define SP_CMD_RELAY              0x524C5931
+#define SP_CMD_HOLD               0x484F4C31
+#define SP_CMD_RELEASE            0x52454C31
 
 /* 位址對應：虛擬位址等於實體位址，皆為 Normal、write-back、inner shareable */
 #define PT_TABLE    0x3
@@ -38,7 +42,16 @@ _start:
 	adrp	x0, stack_top
 	add	x0, x0, :lo12:stack_top
 	mov	sp, x0
+	bl	mmu_on
+	bl	mem_init
 
+	/* 登記其他核心的進入點，之後 PSCI CPU_ON 時 SPMC 會從這裡啟動它們。只有一個執行環境時會被拒絕，也不需要 */
+	ldr	x0, =FFA_SECONDARY_EP_REGISTER
+	adr	x1, secondary
+	smc	#0
+	b	wait
+
+mmu_on:
 	/* 沒有 MMU 時記憶體存取不經過 cache，會讀不到 UEFI 剛寫入 cache 的資料 */
 	ldr	x0, =0xff                       /* attribute 0：Normal write-back */
 	msr	mair_el1, x0
@@ -55,14 +68,10 @@ _start:
 	orr	x0, x0, x1
 	msr	sctlr_el1, x0
 	isb
+	ret
 
-	bl	mem_init
-
-	/* 登記其他核心的進入點，之後 PSCI CPU_ON 時 SPMC 會從這裡啟動它們 */
-	ldr	x0, =FFA_SECONDARY_EP_REGISTER
-	adr	x1, wait
-	smc	#0
-
+secondary:
+	bl	mmu_on
 wait:
 	ldr	x0, =FFA_MSG_WAIT
 	mov	x1, xzr
@@ -93,6 +102,12 @@ message:
 	ldr	x8, =SP_CMD_RELAY
 	cmp	x4, x8
 	b.eq	relay_command
+	ldr	x8, =SP_CMD_HOLD
+	cmp	x4, x8
+	b.eq	hold_command
+	ldr	x8, =SP_CMD_RELEASE
+	cmp	x4, x8
+	b.eq	release_command
 
 	mvn	x3, x3
 respond:
@@ -113,8 +128,9 @@ message2:
 	b	message
 
 mem_command:
-	mrs	x8, sctlr_el1
-	tbz	x8, #0, 2f              /* MMU 沒開，不是開機核心 */
+	mrs	x8, mpidr_el1
+	tst	x8, #0xff               /* 執行環境的編號，0 是開機核心 */
+	b.ne	2f
 	mov	w19, w0
 	mov	w20, w1
 	mov	x0, x3                  /* handle */
@@ -175,7 +191,33 @@ relay_done:
 	mov	x7, xzr
 	b	respond
 
+hold_command:
+	adrp	x8, released
+	add	x8, x8, :lo12:released
+	stlr	wzr, [x8]
+	mrs	x9, cntfrq_el0
+	isb
+	mrs	x10, cntvct_el0
+	add	x9, x9, x10             /* 1 秒後逾時 */
+1:	ldar	w3, [x8]
+	cbnz	w3, respond
+	isb
+	mrs	x10, cntvct_el0
+	cmp	x10, x9
+	b.lo	1b
+	b	respond
+
+release_command:
+	adrp	x8, released
+	add	x8, x8, :lo12:released
+	mov	w9, #1
+	stlr	w9, [x8]
+	b	respond
+
 	.section .data, "aw"
+	.balign	4
+released:
+	.word	0
 	.balign	4096
 l1_table:                                       /* 每項 1 GB */
 	.quad	l2_table + PT_TABLE

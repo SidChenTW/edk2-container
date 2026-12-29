@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（27 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（28 項，含 QEMU 開機與 FF-A 測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -174,7 +174,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 3. Workspace | EDK2 版本 = 固定的 `EDK2_REF`、`tools_def` 有定義 `TOOLCHAIN`、`edk2-build` 參數不干擾 `edksetup.sh` | 可重現性；回歸測試 GCC5 改名與 Usage 問題 |
 | 4. 參數 | 目標打錯時，`edk2-build` 在下載前就報錯；會採用 `BUILD_TYPE` | 否則打錯字要等整個下載完才知道，`BUILD_TYPE=RELEASE` 也會默默編成 DEBUG |
 | 5. 產物 | `QEMU_FFA.fd` 存在且非空 | 交付物 |
-| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
+| 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -188,7 +188,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | S-EL2 | [Hafnium](https://hafnium.readthedocs.io/)，即 SPMC：管理 Secure Partition | [TF-Hafnium](https://github.com/TF-Hafnium/hafnium) `v2.16.0`，未修改；設定在 `ffa/hafnium/` |
 | S-EL1 | 兩個測試用 Secure Partition（ID `0x8001`、`0x8002`），把訊息的 x3 反相後送回，也能反相共享記憶體或整個 direct message 2 的內容 | `ffa/sp/` |
 | 非安全世界 | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`，由 TF-A 載入 | `work/edk2`，未修改 |
-| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver）、`FfaMemShare.efi`、`FfaDirectMsg2.efi`、`FfaMultiSp.efi` | `ffa/FfaTestPkg/` |
+| UEFI 測試程式 | `FfaTest.efi`、`FfaLibTest.efi`、`FfaLibTestDxe.efi`（DXE driver）、`FfaMemShare.efi`、`FfaDirectMsg2.efi`、`FfaMultiSp.efi`、`FfaMultiCore.efi` | `ffa/FfaTestPkg/` |
 
 用 QEMU 開機到 UEFI Shell：
 
@@ -201,6 +201,8 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 #   fs0:FfaMemShare.efi           最後應印出 FFA_MEM_SHARE_PASS
 #   fs0:FfaDirectMsg2.efi         最後應印出 FFA_DIRECT_MSG2_PASS
 #   fs0:FfaMultiSp.efi            最後應印出 FFA_MULTI_SP_PASS
+#   load fs0:ArmPsciMpServicesDxe.efi
+#   fs0:FfaMultiCore.efi          最後應印出 FFA_MULTI_CORE_PASS；要先執行上一行
 ```
 
 `Ctrl-A` 再按 `X` 離開 QEMU。主機上的 `work/esp/` 就是 Shell 內的 `fs0:`，開機前把自己的 `.efi` 檔放進去即可執行。
@@ -258,10 +260,25 @@ UEFI 端使用 EDK2 的 `ArmFfaMemMgmtLib`，自己的程式也可以用。
 2. 在 `ffa/hafnium/spmc.dts` 加上 `vm3`，在 `ffa/hafnium/tb-fw-config.dts` 加上 UUID 與載入位址。
 3. 在 `scripts/edk2-build.sh` 編譯它，並加進 `sp-layout.json`。
 
+### 範例：多核心
+
+QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 MP Services 啟動。韌體不含 MP Services，所以在 Shell 用 `load` 載入 EDK2 的 `ArmPsciMpServicesDxe.efi`；它需要的 CPU 清單由 `ffa/FfaTestPkg/MpCoreInfoHobLib/` 從 device tree 取得，EDK2 不用修改。自己的程式載入後也能使用 `EFI_MP_SERVICES_PROTOCOL`。
+
+`FfaMultiCore.efi`（`ffa/FfaTestPkg/FfaMultiCore.c`）驗證：
+
+- 每個核心輪流傳訊息給兩個 Secure Partition。
+- 所有核心同時傳不同的資料給 `ffa-test-sp`，每個核心 2000 次，回覆沒有混到。
+- 一個核心停在 Secure Partition 內時，另一個核心能不能進去：
+
+| | `ffa-test-sp` | `ffa-test-sp2` |
+|---|---|---|
+| manifest 的 `execution-ctx-count` | 8，每個核心各一個 | 1，所有核心共用 |
+| 另一個核心同時呼叫 | 正常執行 | 收到 `FFA_BUSY`，要自己重試 |
+
 限制：
 
 - 隔離測試涵蓋共享記憶體的取得；沒有測試 Secure Partition 略過 FF-A、直接存取別人的記憶體位址。
-- QEMU 要用 `virtualization=on,gic-version=3,mte=on` 與支援 S-EL2 的 CPU（`./run.sh qemu` 已設定），最多 8 個 CPU；只測試過 1 個。
+- QEMU 要用 `virtualization=on,gic-version=3,mte=on` 與支援 S-EL2 的 CPU（`./run.sh qemu` 已設定），最多 8 個 CPU；CI 測試 4 個。
 - 測試用 Secure Partition 處理訊息時，非安全世界的中斷會等待（manifest 的 `ns-interrupts-action`）。自己的 Secure Partition 若執行較久而要允許中斷，呼叫端要處理 `FFA_INTERRUPT`，並用 `FFA_RUN` 讓它繼續。
 - 測試涵蓋版本查詢、partition 查詢、direct message（兩種）與記憶體分享（`FFA_MEM_SHARE`）；`FFA_MEM_LEND` 與 notification 沒有測試。
 - 測試用 Secure Partition 只能在開機核心處理共享記憶體，且只能存取 QEMU 的前 1 GB RAM（`./run.sh qemu` 的設定就是 1 GB）。

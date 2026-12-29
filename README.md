@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (27 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (28 checks, including a QEMU boot and the FF-A test) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -174,7 +174,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
-| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, and exchanges a direct message; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, and `FfaMultiSp.efi` to test isolation between two secure partitions; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
+| 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, and exchanges a direct message; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, and `FfaMultiCore.efi` to test calls from several CPUs at once; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -188,7 +188,7 @@ The firmware includes [FF-A](https://developer.arm.com/documentation/den0077/lat
 | S-EL2 | [Hafnium](https://hafnium.readthedocs.io/), the SPMC, which manages secure partitions | [TF-Hafnium](https://github.com/TF-Hafnium/hafnium) `v2.16.0`, unmodified; configured in `ffa/hafnium/` |
 | S-EL1 | Two test secure partitions (IDs `0x8001` and `0x8002`); each inverts x3 of each message and sends it back, and can invert the contents of shared memory or a whole direct message 2 | `ffa/sp/` |
 | Normal world | EDK2 `ArmVirtPkg/ArmVirtQemuKernel.dsc`, loaded by TF-A | `work/edk2`, unmodified |
-| UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver), `FfaMemShare.efi`, `FfaDirectMsg2.efi`, `FfaMultiSp.efi` | `ffa/FfaTestPkg/` |
+| UEFI test programs | `FfaTest.efi`, `FfaLibTest.efi`, `FfaLibTestDxe.efi` (DXE driver), `FfaMemShare.efi`, `FfaDirectMsg2.efi`, `FfaMultiSp.efi`, `FfaMultiCore.efi` | `ffa/FfaTestPkg/` |
 
 To boot it in QEMU to the UEFI Shell:
 
@@ -201,6 +201,8 @@ To boot it in QEMU to the UEFI Shell:
 #   fs0:FfaMemShare.efi           should end with FFA_MEM_SHARE_PASS
 #   fs0:FfaDirectMsg2.efi         should end with FFA_DIRECT_MSG2_PASS
 #   fs0:FfaMultiSp.efi            should end with FFA_MULTI_SP_PASS
+#   load fs0:ArmPsciMpServicesDxe.efi
+#   fs0:FfaMultiCore.efi          should end with FFA_MULTI_CORE_PASS; needs the previous line first
 ```
 
 Press `Ctrl-A` then `X` to quit QEMU. `work/esp/` on the host is `fs0:` in the Shell; put your own `.efi` files there before booting to run them.
@@ -258,10 +260,25 @@ To add another secure partition:
 2. Add `vm3` to `ffa/hafnium/spmc.dts`, and its UUID and load address to `ffa/hafnium/tb-fw-config.dts`.
 3. Build it in `scripts/edk2-build.sh` and add it to `sp-layout.json`.
 
+### Sample: several CPUs
+
+QEMU boots with 4 CPUs. UEFI itself uses only the boot CPU and starts the others through MP Services. The firmware does not include MP Services, so load EDK2's `ArmPsciMpServicesDxe.efi` with `load` in the Shell. `ffa/FfaTestPkg/MpCoreInfoHobLib/` gives it the CPU list it needs from the device tree, without changing EDK2. Once it is loaded, your own programs can use `EFI_MP_SERVICES_PROTOCOL` too.
+
+`FfaMultiCore.efi` (`ffa/FfaTestPkg/FfaMultiCore.c`) checks that:
+
+- Each CPU in turn can message both secure partitions.
+- All CPUs can send different data to `ffa-test-sp` at the same time, 2000 times each, without replies getting mixed up.
+- While one CPU stays inside a secure partition, another CPU can or cannot enter it as configured:
+
+| | `ffa-test-sp` | `ffa-test-sp2` |
+|---|---|---|
+| `execution-ctx-count` in the manifest | 8, one per CPU | 1, shared by all CPUs |
+| Call from another CPU at the same time | Runs normally | Gets `FFA_BUSY` and has to retry |
+
 Limitations:
 
 - The isolation test covers retrieving shared memory. It does not test a secure partition that bypasses FF-A and accesses another one's memory addresses directly.
-- QEMU needs `virtualization=on,gic-version=3,mte=on` and a CPU with S-EL2 (`./run.sh qemu` sets these), with at most 8 CPUs; only 1 has been tested.
+- QEMU needs `virtualization=on,gic-version=3,mte=on` and a CPU with S-EL2 (`./run.sh qemu` sets these), with at most 8 CPUs; CI tests 4.
 - Normal world interrupts wait while the test secure partition handles a message (`ns-interrupts-action` in its manifest). If your own secure partition runs for longer and should allow interrupts, the caller must handle `FFA_INTERRUPT` and resume it with `FFA_RUN`.
 - The tests cover version discovery, partition discovery, direct messages (both kinds) and memory sharing (`FFA_MEM_SHARE`); `FFA_MEM_LEND` and notifications are not tested.
 - The test secure partition handles shared memory only on the boot core, and only in the first 1 GB of QEMU's RAM (`./run.sh qemu` uses 1 GB).

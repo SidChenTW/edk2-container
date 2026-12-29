@@ -89,7 +89,8 @@ elif [ ! -s "$FD" ]; then skip "FF-A 開機與通訊" "韌體不存在，見上�
 elif [ ! -s "$SHELL_EFI" ]; then bad "Shell.efi 存在" "開機測試要用它當開機程式；BUILD_SHELL 可能被關掉" "$SHELL_EFI"
 else
   rm -rf "$ESP"; mkdir -p "$ESP"
-  printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' fs0:FfaMemShare.efi fs0:FfaDirectMsg2.efi fs0:FfaMultiSp.efi 'reset -s' > "$ESP/startup.nsh"
+  printf '%s\r\n' fs0:FfaTest.efi fs0:FfaLibTest.efi 'load fs0:FfaLibTestDxe.efi' fs0:FfaMemShare.efi fs0:FfaDirectMsg2.efi fs0:FfaMultiSp.efi \
+    'load fs0:ArmPsciMpServicesDxe.efi' fs0:FfaMultiCore.efi 'reset -s' > "$ESP/startup.nsh"
   ESP_DIR=$ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" \
     </dev/null >"$LOG" 2>&1
   rc=$?
@@ -110,6 +111,8 @@ else
   else bad "用 UUID 指定服務並收發 direct message 2（FfaDirectMsg2.efi）" "UEFI、TF-A 與 Secure Partition 都要支援 FF-A 1.2 才會通；範例確認 14 個暫存器都送達，且 UUID 不符時會被拒絕" "見 $LOG"; fi
   if grep -aq "FFA_MULTI_SP_PASS" "$LOG"; then ok "兩個 Secure Partition 各自可定址且彼此隔離（FfaMultiSp.efi）"
   else bad "兩個 Secure Partition 各自可定址且彼此隔離（FfaMultiSp.efi）" "分成多個 Secure Partition 的目的就是隔離；若其中一個能取得只分享給另一個的記憶體，分開就沒有意義" "見 $LOG"; fi
+  if grep -aq "FFA_MULTI_CORE_PASS" "$LOG"; then ok "多核心同時呼叫 FF-A（FfaMultiCore.efi）"
+  else bad "多核心同時呼叫 FF-A（FfaMultiCore.efi）" "作業系統會從每個核心呼叫；若回覆混到或執行環境沒有分開，只用一個核心測試不會發現" "見 $LOG"; fi
 fi
 
 echo
