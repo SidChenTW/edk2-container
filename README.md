@@ -122,15 +122,73 @@ edk2-container/
 
 ## Quick start
 
-On Ubuntu without Docker, [install it](#ubuntu) first.
+On Ubuntu without Docker, [install it](#ubuntu) first. On Windows, run every command in the WSL2 terminal.
+
+1. Download this repo:
+
+   ```bash
+   git clone https://github.com/SidChenTW/edk2-container.git
+   cd edk2-container
+   ```
+
+2. Build the `edk2-dev` image:
+
+   ```bash
+   ./run.sh build
+   ```
+
+3. Build the firmware. The first run downloads EDK2, TF-A and Hafnium (about 2.5 GB) first, so it takes longer:
+
+   ```bash
+   ./run.sh make
+   ```
+
+   The output is `work/ffa/DEBUG/QEMU_FFA.fd`.
+
+4. Boot it in QEMU:
+
+   ```bash
+   ./run.sh gui
+   ```
+
+   Open the URL it prints in a browser. The left half is the UEFI Shell and the right half is the live DEBUG log; see [Graphical window](#graphical-window). To use only the terminal, run `./run.sh qemu` instead.
+
+5. At `Shell>` in the left half, type the name of a test program:
+
+   ```
+   fs0:FfaTest.efi
+   ```
+
+   It passed if the last line is `FFA_TEST_PASS`. For the other test programs, see [FF-A](#ff-a-aarch64).
+
+6. Press `Ctrl-C` in the terminal running `./run.sh gui` to quit.
+
+To run all automated tests at once:
 
 ```bash
-./run.sh build          # Build the edk2-dev image
-./run.sh make           # First run clones EDK2, TF-A and Hafnium and builds BaseTools, then builds the firmware
-./run.sh test           # Boot it in QEMU and test FF-A
+./run.sh test
 ```
 
-Output: `work/ffa/DEBUG/QEMU_FFA.fd`
+The steps above use the `DEBUG` build. For `RELEASE`:
+
+```bash
+./run.sh make aarch64-ffa RELEASE
+./run.sh gui aarch64-ffa RELEASE
+BUILD_TYPE=RELEASE ./run.sh test
+```
+
+### What to re-run after a change
+
+| Change | Commands |
+|---|---|
+| Updated this repo with `git pull` | `./run.sh build`, then `./run.sh make` |
+| Edited `ffa/` or `scripts/edk2-build.sh` | `./run.sh build`, then `./run.sh make` |
+| Edited `Containerfile` or anything else in `scripts/` | `./run.sh build` |
+| Edited the EDK2 source in `work/edk2/` | `./run.sh make` |
+| Put your own `.efi` in `work/esp/` | Quit QEMU and run `./run.sh gui` again |
+| Edited `tests/` or `run.sh` | Nothing to rebuild |
+
+You can keep `work/`: later builds do not download again and only compile what changed. For `RELEASE`, add `aarch64-ffa RELEASE` to `make`.
 
 ## run.sh commands
 

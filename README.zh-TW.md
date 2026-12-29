@@ -122,15 +122,73 @@ edk2-container/
 
 ## 快速開始
 
-Ubuntu 上還沒有 Docker 的話，請先[安裝](#ubuntu)。
+Ubuntu 上還沒有 Docker 的話，請先[安裝](#ubuntu)。Windows 請在 WSL2 的終端機執行所有指令。
+
+1. 下載本 repo：
+
+   ```bash
+   git clone https://github.com/SidChenTW/edk2-container.git
+   cd edk2-container
+   ```
+
+2. 建立 `edk2-dev` 映像：
+
+   ```bash
+   ./run.sh build
+   ```
+
+3. 編譯韌體。第一次會先下載 EDK2、TF-A 與 Hafnium（約 2.5 GB），需要較久：
+
+   ```bash
+   ./run.sh make
+   ```
+
+   輸出是 `work/ffa/DEBUG/QEMU_FFA.fd`。
+
+4. 用 QEMU 開機：
+
+   ```bash
+   ./run.sh gui
+   ```
+
+   用瀏覽器開啟它印出的網址。左半是 UEFI Shell，右半即時顯示 DEBUG log，詳見[圖形視窗](#圖形視窗)。只想用終端機的話，改用 `./run.sh qemu`。
+
+5. 在左半的 `Shell>` 輸入測試程式的名稱：
+
+   ```
+   fs0:FfaTest.efi
+   ```
+
+   最後出現 `FFA_TEST_PASS` 就是通過。其他測試程式見 [FF-A](#ff-aaarch64)。
+
+6. 在執行 `./run.sh gui` 的終端機按 `Ctrl-C` 結束。
+
+要一次執行全部的自動測試：
 
 ```bash
-./run.sh build          # 建立 edk2-dev 映像
-./run.sh make           # 第一次會 clone EDK2、TF-A 與 Hafnium，並編 BaseTools，再編韌體
-./run.sh test           # 在 QEMU 開機並測試 FF-A
+./run.sh test
 ```
 
-輸出：`work/ffa/DEBUG/QEMU_FFA.fd`
+以上都是 `DEBUG` 版。要用 `RELEASE` 版：
+
+```bash
+./run.sh make aarch64-ffa RELEASE
+./run.sh gui aarch64-ffa RELEASE
+BUILD_TYPE=RELEASE ./run.sh test
+```
+
+### 修改或更新之後要重跑什麼
+
+| 變動 | 要執行的指令 |
+|---|---|
+| 用 `git pull` 更新本 repo | `./run.sh build`，再 `./run.sh make` |
+| 修改 `ffa/` 或 `scripts/edk2-build.sh` | `./run.sh build`，再 `./run.sh make` |
+| 修改 `Containerfile` 或 `scripts/` 的其他檔案 | `./run.sh build` |
+| 修改 `work/edk2/` 的 EDK2 原始碼 | `./run.sh make` |
+| 把自己的 `.efi` 放進 `work/esp/` | 結束 QEMU，再執行一次 `./run.sh gui` |
+| 修改 `tests/` 或 `run.sh` | 不用重建 |
+
+`work/` 可以一直保留，不必刪除；再次編譯時不會重新下載，也只編有變動的部分。使用 `RELEASE` 版時，`make` 要加上 `aarch64-ffa RELEASE`。
 
 ## run.sh 指令
 
