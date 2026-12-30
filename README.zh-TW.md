@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（33 項，含 QEMU 開機、FF-A 與圖形視窗測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（34 項，含 QEMU 開機、FF-A 與圖形視窗測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -106,7 +106,8 @@ edk2-container/
 ├── ffa/                   # 測試用 Secure Partition 與 UEFI 測試程式
 ├── scripts/
 │   ├── edk2-build.sh      # 容器內的 edk2-build 指令
-│   └── edk2-qemu.sh       # 容器內的 edk2-qemu 指令
+│   ├── edk2-qemu.sh       # 容器內的 edk2-qemu 指令
+│   └── edk2-gui.*         # ./run.sh gui 的網頁與伺服器
 ├── tests/
 │   ├── env-test.sh        # 環境驗證測試（./run.sh test）
 │   └── vnc-type.py        # 測試用：在圖形視窗輸入指令
@@ -121,15 +122,73 @@ edk2-container/
 
 ## 快速開始
 
-Ubuntu 上還沒有 Docker 的話，請先[安裝](#ubuntu)。
+Ubuntu 上還沒有 Docker 的話，請先[安裝](#ubuntu)。Windows 請在 WSL2 的終端機執行所有指令。
+
+1. 下載本 repo：
+
+   ```bash
+   git clone https://github.com/SidChenTW/edk2-container.git
+   cd edk2-container
+   ```
+
+2. 建立 `edk2-dev` 映像：
+
+   ```bash
+   ./run.sh build
+   ```
+
+3. 編譯韌體。第一次會先下載 EDK2、TF-A 與 Hafnium（約 2.5 GB），需要較久：
+
+   ```bash
+   ./run.sh make
+   ```
+
+   輸出是 `work/ffa/DEBUG/QEMU_FFA.fd`。
+
+4. 用 QEMU 開機：
+
+   ```bash
+   ./run.sh gui
+   ```
+
+   用瀏覽器開啟它印出的網址。左半是 UEFI Shell，右半即時顯示 DEBUG log，詳見[圖形視窗](#圖形視窗)。只想用終端機的話，改用 `./run.sh qemu`。
+
+5. 在左半的 `Shell>` 輸入測試程式的名稱：
+
+   ```
+   fs0:FfaTest.efi
+   ```
+
+   最後出現 `FFA_TEST_PASS` 就是通過。其他測試程式見 [FF-A](#ff-aaarch64)。
+
+6. 在執行 `./run.sh gui` 的終端機按 `Ctrl-C` 結束。
+
+要一次執行全部的自動測試：
 
 ```bash
-./run.sh build          # 建立 edk2-dev 映像
-./run.sh make           # 第一次會 clone EDK2、TF-A 與 Hafnium，並編 BaseTools，再編韌體
-./run.sh test           # 在 QEMU 開機並測試 FF-A
+./run.sh test
 ```
 
-輸出：`work/ffa/DEBUG/QEMU_FFA.fd`
+以上都是 `DEBUG` 版。要用 `RELEASE` 版：
+
+```bash
+./run.sh make aarch64-ffa RELEASE
+./run.sh gui aarch64-ffa RELEASE
+BUILD_TYPE=RELEASE ./run.sh test
+```
+
+### 修改或更新之後要重跑什麼
+
+| 變動 | 要執行的指令 |
+|---|---|
+| 用 `git pull` 更新本 repo | `./run.sh build`，再 `./run.sh make` |
+| 修改 `ffa/` 或 `scripts/edk2-build.sh` | `./run.sh build`，再 `./run.sh make` |
+| 修改 `Containerfile` 或 `scripts/` 的其他檔案 | `./run.sh build` |
+| 修改 `work/edk2/` 的 EDK2 原始碼 | `./run.sh make` |
+| 把自己的 `.efi` 放進 `work/esp/` | 結束 QEMU，再執行一次 `./run.sh gui` |
+| 修改 `tests/` 或 `run.sh` | 不用重建 |
+
+`work/` 可以一直保留，不必刪除；再次編譯時不會重新下載，也只編有變動的部分。使用 `RELEASE` 版時，`make` 要加上 `aarch64-ffa RELEASE`。
 
 ## run.sh 指令
 
@@ -138,7 +197,7 @@ Ubuntu 上還沒有 Docker 的話，請先[安裝](#ubuntu)。
 | `./run.sh build` | 建立 `edk2-dev` 映像。改過 `Containerfile`、`scripts/` 或 `ffa/` 後要重跑 |
 | `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE]` | 開容器跑 `edk2-build`，跑完自動離開。預設 `aarch64-ffa DEBUG`，build 類型也可用 `BUILD_TYPE` 指定 |
 | `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE]` | 用 QEMU 啟動編好的韌體並進入 UEFI Shell。預設 `aarch64-ffa DEBUG` |
-| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE]` | 同上，但 UEFI Shell 顯示在[瀏覽器視窗](#圖形視窗)，DEBUG log 另存到檔案 |
+| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE]` | 同上，但在[瀏覽器視窗](#圖形視窗)並排顯示 UEFI Shell 與 DEBUG log |
 | `./run.sh test` | 執行環境驗證測試，有任何 FAIL 時結束碼非 0 |
 | `./run.sh shell` | 開容器進入 bash，手動操作；`exit` 離開後容器自動刪除 |
 
@@ -178,7 +237,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 4. 參數 | 目標打錯時，`edk2-build` 在下載前就報錯；會採用 `BUILD_TYPE` | 否則打錯字要等整個下載完才知道，`BUILD_TYPE=RELEASE` 也會默默編成 DEBUG |
 | 5. 產物 | `QEMU_FFA.fd` 存在且非空 | 交付物 |
 | 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫、`FfaStmmTest.efi` 測試呼叫 StandaloneMM；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
-| 7. 圖形視窗 | 用與瀏覽器相同的連線，確認錯誤的密碼會被拒絕、畫面會更新、輸入的指令會由 UEFI Shell 執行，且 log 寫到檔案 | 少了顯示或鍵盤的 driver，視窗仍會開啟，但沒有畫面或不能輸入 |
+| 7. 圖形視窗 | 用與瀏覽器相同的連線，確認 Shell 與 log 都會拒絕錯誤的密碼、畫面會更新、輸入的指令會由 UEFI Shell 執行，且 log 即時送到網頁 | 少了顯示或鍵盤的 driver，視窗仍會開啟，但沒有畫面或不能輸入 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -222,8 +281,14 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 ./run.sh gui                   # RELEASE 版：./run.sh gui aarch64-ffa RELEASE
 ```
 
-- UEFI Shell：用瀏覽器開啟指令印出的網址，就能看到畫面並輸入指令。這裡不會出現 DEBUG log。畫面左側的把手是 noVNC 的選單，擋到文字時可以拖到右側。
-- DEBUG log：在 `work/qemu.log`，每次開機會重新寫入。要即時查看，在另一個終端機執行 `tail -f work/qemu.log`。韌體也會把 Shell 的輸出送到序列埠，所以 log 裡仍有 Shell 的內容。
+用瀏覽器開啟指令印出的網址，網頁會分成兩半：
+
+- 左半是 UEFI Shell，可以直接輸入指令。這裡不會出現 DEBUG log。拖曳它的右下角可以調整兩邊的寬度。
+- 右半即時顯示 DEBUG log。往上捲動時會停在原處，捲回最底部就繼續跟著更新。韌體也會把 Shell 的輸出送到序列埠，所以 log 裡仍有 Shell 的內容。
+
+其他：
+
+- log 也存在 `work/qemu.log`，每次開機會重新寫入。
 - 在執行指令的終端機按 `Ctrl-C` 結束 QEMU。
 
 視窗使用主機的連接埠 6080，只綁定 `127.0.0.1`，其他電腦連不到；網址內的密碼每次開機都不同。UEFI 使用美式鍵盤配置，請先切換到英文輸入法。
