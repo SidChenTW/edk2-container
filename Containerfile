@@ -15,7 +15,7 @@ RUN case "$(dpkg --print-architecture)" in \
       git ca-certificates \
       device-tree-compiler libssl-dev \
       $cross \
-      qemu-system-arm novnc \
+      qemu-system-arm novnc gdb-multiarch \
       clang-22 lld-22 llvm-22 generate-ninja ninja-build \
     && rm -rf /var/lib/apt/lists/*
 
@@ -27,9 +27,12 @@ RUN python3 -m venv /opt/tf-a-venv && /opt/tf-a-venv/bin/pip install --no-cache-
 
 COPY scripts/edk2-build.sh /usr/local/bin/edk2-build
 COPY scripts/edk2-qemu.sh /usr/local/bin/edk2-qemu
-RUN chmod +x /usr/local/bin/edk2-build /usr/local/bin/edk2-qemu
+COPY scripts/edk2-gdb.sh /usr/local/bin/edk2-gdb
+RUN chmod +x /usr/local/bin/edk2-build /usr/local/bin/edk2-qemu /usr/local/bin/edk2-gdb
 # ./run.sh gui 的網頁
 COPY scripts/edk2-gui.py scripts/edk2-gui.html /usr/local/lib/edk2-gui/
+# ./run.sh debug 的 GDB 腳本
+COPY scripts/edk2-gdb.py /usr/local/lib/edk2-gdb/
 # FF-A 的測試用 Secure Partition 與 UEFI 測試程式（edk2-build aarch64-ffa）
 COPY ffa /usr/local/share/ffa
 

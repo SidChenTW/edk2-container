@@ -10,13 +10,13 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（34 項，含 QEMU 開機、FF-A 與圖形視窗測試），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 37 項，含 QEMU 開機、FF-A、圖形視窗與除錯測試；`DEBUG` 與 `RELEASE` 不含除錯，為 35 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
-| Linux x86_64 | `DEBUG`、`RELEASE` | `DEBUG`、`RELEASE` |
-| Linux arm64 | `DEBUG`、`RELEASE` | `DEBUG`、`RELEASE` |
-| Windows x86_64（WSL2 Ubuntu 26.04 內的 Docker／Podman） | `DEBUG`、`RELEASE` | `DEBUG`、`RELEASE` |
+| Linux x86_64 | `DEBUG`、`RELEASE`、`NOOPT` | `DEBUG`、`RELEASE`、`NOOPT` |
+| Linux arm64 | `DEBUG`、`RELEASE`、`NOOPT` | `DEBUG`、`RELEASE`、`NOOPT` |
+| Windows x86_64（WSL2 Ubuntu 26.04 內的 Docker／Podman） | `DEBUG`、`RELEASE`、`NOOPT` | `DEBUG`、`RELEASE`、`NOOPT` |
 
 尚未驗證：macOS 上的 Docker／Podman、Windows 上的 Docker Desktop。
 
@@ -107,9 +107,11 @@ edk2-container/
 ├── scripts/
 │   ├── edk2-build.sh      # 容器內的 edk2-build 指令
 │   ├── edk2-qemu.sh       # 容器內的 edk2-qemu 指令
-│   └── edk2-gui.*         # ./run.sh gui 的網頁與伺服器
+│   ├── edk2-gui.*         # ./run.sh gui 的網頁與伺服器
+│   └── edk2-gdb.*         # ./run.sh debug 的 GDB 腳本
 ├── tests/
 │   ├── env-test.sh        # 環境驗證測試（./run.sh test）
+│   ├── gdb-ffa.py         # 測試用：在 FF-A 的每一層設中斷點
 │   └── vnc-type.py        # 測試用：在圖形視窗輸入指令
 └── work/                  # 掛載到容器 /work（不進 git）
     ├── edk2/              # EDK2 原始碼與 Build/ 輸出
@@ -195,9 +197,10 @@ BUILD_TYPE=RELEASE ./run.sh test
 | 指令 | 說明 |
 |---|---|
 | `./run.sh build` | 建立 `edk2-dev` 映像。改過 `Containerfile`、`scripts/` 或 `ffa/` 後要重跑 |
-| `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE]` | 開容器跑 `edk2-build`，跑完自動離開。預設 `aarch64-ffa DEBUG`，build 類型也可用 `BUILD_TYPE` 指定 |
-| `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE]` | 用 QEMU 啟動編好的韌體並進入 UEFI Shell。預設 `aarch64-ffa DEBUG` |
-| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE]` | 同上，但在[瀏覽器視窗](#圖形視窗)並排顯示 UEFI Shell 與 DEBUG log |
+| `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE\|NOOPT]` | 開容器跑 `edk2-build`，跑完自動離開。預設 `aarch64-ffa DEBUG`，build 類型也可用 `BUILD_TYPE` 指定 |
+| `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE\|NOOPT]` | 用 QEMU 啟動編好的韌體並進入 UEFI Shell。預設 `aarch64-ffa DEBUG` |
+| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE\|NOOPT]` | 同上，但在[瀏覽器視窗](#圖形視窗)並排顯示 UEFI Shell 與 DEBUG log |
+| `./run.sh debug` | 在另一個終端機用 GDB 連到執行中的 `qemu` 或 `gui`，做[原始碼層級除錯](#原始碼層級除錯)。只支援 `NOOPT` 版 |
 | `./run.sh test` | 執行環境驗證測試，有任何 FAIL 時結束碼非 0 |
 | `./run.sh shell` | 開容器進入 bash，手動操作；`exit` 離開後容器自動刪除 |
 
@@ -231,13 +234,14 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 
 | 區段 | 檢查內容 | 為什麼重要 |
 |---|---|---|
-| 1. 工具 | gcc、aarch64 gcc、iasl、python3、git、make、QEMU、websockify、編 Hafnium 用的 clang、gn、ninja | build 和開機測試的前提 |
+| 1. 工具 | gcc、aarch64 gcc、iasl、python3、git、make、QEMU、GDB、websockify、編 Hafnium 用的 clang、gn、ninja | build 和開機測試的前提 |
 | 2. AARCH64 toolchain | `GCC_AARCH64_PREFIX`、gcc 目標 | x86_64 主機需要 cross compiler |
 | 3. Workspace | EDK2 版本 = 固定的 `EDK2_REF`、`tools_def` 有定義 `TOOLCHAIN`、`edk2-build` 參數不干擾 `edksetup.sh` | 可重現性；回歸測試 GCC5 改名與 Usage 問題 |
 | 4. 參數 | 目標打錯時，`edk2-build` 在下載前就報錯；會採用 `BUILD_TYPE` | 否則打錯字要等整個下載完才知道，`BUILD_TYPE=RELEASE` 也會默默編成 DEBUG |
 | 5. 產物 | `QEMU_FFA.fd` 存在且非空 | 交付物 |
 | 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫、`FfaStmmTest.efi` 測試呼叫 StandaloneMM；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 | 7. 圖形視窗 | 用與瀏覽器相同的連線，確認 Shell 與 log 都會拒絕錯誤的密碼、畫面會更新、輸入的指令會由 UEFI Shell 執行，且 log 即時送到網頁 | 少了顯示或鍵盤的 driver，視窗仍會開啟，但沒有畫面或不能輸入 |
+| 8. 原始碼層級除錯 | 只在 `NOOPT` 執行：用 GDB 讓同一個請求依序停在 UEFI、TF-A、Hafnium 與 Secure Partition 的原始碼，再停在 StandaloneMM 的 MM driver，並比對各層看到的資料；離開 GDB 後韌體繼續執行 | 各層的載入位址來源不同；算錯時中斷點不會停，或停在不相干的程式碼 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -292,6 +296,66 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 - 在執行指令的終端機按 `Ctrl-C` 結束 QEMU。
 
 視窗使用主機的連接埠 6080，只綁定 `127.0.0.1`，其他電腦連不到；網址內的密碼每次開機都不同。UEFI 使用美式鍵盤配置，請先切換到英文輸入法。
+
+### 原始碼層級除錯
+
+用 GDB 在 C 原始碼設中斷點、單步執行、看變數與呼叫堆疊。FF-A 請求經過的每一層都可以，而且同一個 GDB 就能從 UEFI 一路追到安全世界。
+
+1. 編譯 `NOOPT` 版。它關閉 EDK2 的最佳化，單步與變數才會準確。輸出在 `work/ffa/NOOPT/`，不會影響 `DEBUG` 版：
+
+   ```bash
+   ./run.sh make aarch64-ffa NOOPT
+   ```
+
+2. 開機，等到出現 `Shell>`：
+
+   ```bash
+   ./run.sh gui aarch64-ffa NOOPT
+   ```
+
+3. 在另一個終端機連線。QEMU 會暫停，出現 `(gdb)`：
+
+   ```bash
+   ./run.sh debug
+   ```
+
+4. 設中斷點，再繼續執行。程式還沒載入也能先設，載入時會自動生效：
+
+   ```
+   (gdb) break FfaMemShareEntry
+   (gdb) continue
+   ```
+
+5. 在 Shell 執行 `fs0:FfaMemShare.efi`，GDB 會停在它的第一行。
+
+| GDB 指令 | 作用 |
+|---|---|
+| `layout src` | 顯示原始碼視窗；`Ctrl-X` 再按 `A` 關閉 |
+| `next`、`step`、`finish` | 執行一行、進入函式、執行到函式返回 |
+| `print *Message`、`info locals`、`bt` | 看變數、所有區域變數、呼叫堆疊 |
+| `continue`；`Ctrl-C` | 繼續執行；暫停 |
+| `monitor system_reset` | 重新開機，中斷點仍有效，用來除錯開機過程 |
+| `quit` | 離開，韌體繼續執行 |
+
+追蹤一個 FF-A 請求時，可以在每一層設中斷點：
+
+| 層 | 中斷點 | 觸發方式 |
+|---|---|---|
+| UEFI | `break RequestInvert` | `fs0:FfaMemShare.efi` |
+| TF-A（SPMD） | `break spmd_smc_handler if smc_fid == 0xC400006F` | 同上；`0xC400006F` 是 64 位元的 direct request |
+| Hafnium | `break hvc_smc_handler if args.func == 0xC400006F` | 同上 |
+| 測試用 Secure Partition | `break mem_invert` | 同上 |
+| StandaloneMM 的 MM driver | `break TestHandler` | 先 `load fs0:ArmMmCommunication.efi`，再 `fs0:FfaStmmTest.efi` |
+| StandaloneMM 的 MM Core | `break MmEntryPoint` | 同上 |
+
+限制：
+
+- TF-A 與 Hafnium 沒有 `NOOPT`，仍有最佳化，部分變數會顯示 `<optimized out>`。Hafnium 的許多函式已合併到呼叫端，用函式名稱設中斷點會找不到，請改用檔名與行號，例如 `break api.c:3318`。
+- 要在 Shell 出現後才連線。要除錯更早的階段，連線後設好中斷點，再執行 `monitor system_reset`。TF-A 的 BL1 不包含在內。
+- 暫停太久時，韌體內依時間判斷的逾時可能會發生。
+- 同一時間只能有一個 `./run.sh debug`。
+
+GDB 透過容器內的 unix socket 連線，不開網路連接埠；`DEBUG` 與 `RELEASE` 版不會開啟這個功能。
 
 ### 在自己的程式使用 ArmFfaLib
 

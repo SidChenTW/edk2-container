@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 用 QEMU 啟動編好的韌體並進入 UEFI Shell。用法: edk2-qemu [aarch64-ffa] [DEBUG|RELEASE]
+# 用 QEMU 啟動編好的韌體並進入 UEFI Shell。用法: edk2-qemu [aarch64-ffa] [DEBUG|RELEASE|NOOPT]
 # 離開 QEMU：Ctrl-A 再按 X
 # QEMU_GUI=1（./run.sh gui）：瀏覽器視窗分成兩半，顯示 UEFI Shell 與 DEBUG log；離開：Ctrl-C
 set -euo pipefail
@@ -43,6 +43,14 @@ else
   CONSOLE=(-nographic)
 fi
 
+# 給 ./run.sh debug 連線。只有 NOOPT 版：其他版本的函式會被合併，變數也常被最佳化掉。
+# 用容器內的 unix socket，不開網路連接埠：連上的人能改寫記憶體，也能操作 QEMU
+GDB=()
+if [ "$BUILD_TYPE" = NOOPT ]; then
+  rm -rf /tmp/edk2-gdb; mkdir -m 700 /tmp/edk2-gdb
+  GDB=(-gdb "unix:/tmp/edk2-gdb/socket,server=on,wait=off")
+fi
+
 # Hafnium 需要 S-EL2（virtualization=on 與支援的 CPU）、GICv3 與 MTE；CPU 最多 8 個，這裡用 4 個
-exec qemu-system-aarch64 -M virt,secure=on,virtualization=on,gic-version=3,mte=on -cpu neoverse-n2 -smp 4 -m 1024 -bios "$FD" "${CONSOLE[@]}" -net none \
+exec qemu-system-aarch64 -M virt,secure=on,virtualization=on,gic-version=3,mte=on -cpu neoverse-n2 -smp 4 -m 1024 -bios "$FD" "${CONSOLE[@]}" "${GDB[@]}" -net none \
   -drive if=none,id=esp,format=raw,file=fat:rw:"$ESP_DIR" -device virtio-blk-pci,drive=esp

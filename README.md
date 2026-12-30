@@ -10,13 +10,13 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (34 checks, including a QEMU boot, the FF-A test and the graphical window) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (37 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window and the debugger; 35 for `DEBUG` and `RELEASE`, which leave out the debugger) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
-| Linux x86_64 | `DEBUG`, `RELEASE` | `DEBUG`, `RELEASE` |
-| Linux arm64 | `DEBUG`, `RELEASE` | `DEBUG`, `RELEASE` |
-| Windows x86_64 (Docker/Podman inside WSL2 Ubuntu 26.04) | `DEBUG`, `RELEASE` | `DEBUG`, `RELEASE` |
+| Linux x86_64 | `DEBUG`, `RELEASE`, `NOOPT` | `DEBUG`, `RELEASE`, `NOOPT` |
+| Linux arm64 | `DEBUG`, `RELEASE`, `NOOPT` | `DEBUG`, `RELEASE`, `NOOPT` |
+| Windows x86_64 (Docker/Podman inside WSL2 Ubuntu 26.04) | `DEBUG`, `RELEASE`, `NOOPT` | `DEBUG`, `RELEASE`, `NOOPT` |
 
 Not verified yet: Docker/Podman on macOS, and Docker Desktop on Windows.
 
@@ -107,9 +107,11 @@ edk2-container/
 ├── scripts/
 │   ├── edk2-build.sh      # edk2-build command inside the container
 │   ├── edk2-qemu.sh       # edk2-qemu command inside the container
-│   └── edk2-gui.*         # Web page and server for ./run.sh gui
+│   ├── edk2-gui.*         # Web page and server for ./run.sh gui
+│   └── edk2-gdb.*         # GDB script for ./run.sh debug
 ├── tests/
 │   ├── env-test.sh        # Environment validation tests (./run.sh test)
+│   ├── gdb-ffa.py         # Test helper: sets breakpoints in every FF-A layer
 │   └── vnc-type.py        # Test helper: types a command in the graphical window
 └── work/                  # Mounted at /work in the container (not in git)
     ├── edk2/              # EDK2 source and Build/ output
@@ -195,9 +197,10 @@ You can keep `work/`: later builds do not download again and only compile what c
 | Command | Description |
 |---|---|
 | `./run.sh build` | Build the `edk2-dev` image. Re-run after changing `Containerfile`, `scripts/` or `ffa/` |
-| `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `aarch64-ffa DEBUG`; the build type can also come from `BUILD_TYPE` |
-| `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE]` | Boot the built firmware in QEMU to the UEFI Shell. Default: `aarch64-ffa DEBUG` |
-| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE]` | Same, but shows the UEFI Shell and the DEBUG log side by side in a [browser window](#graphical-window) |
+| `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE\|NOOPT]` | Run `edk2-build` in a container, then exit. Default: `aarch64-ffa DEBUG`; the build type can also come from `BUILD_TYPE` |
+| `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE\|NOOPT]` | Boot the built firmware in QEMU to the UEFI Shell. Default: `aarch64-ffa DEBUG` |
+| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE\|NOOPT]` | Same, but shows the UEFI Shell and the DEBUG log side by side in a [browser window](#graphical-window) |
+| `./run.sh debug` | From another terminal, attach GDB to the running `qemu` or `gui` for [source-level debugging](#source-level-debugging). `NOOPT` builds only |
 | `./run.sh test` | Run the environment validation tests; exits non-zero if anything FAILs |
 | `./run.sh shell` | Open a bash shell in a container; the container is removed on `exit` |
 
@@ -231,13 +234,14 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 
 | Section | Checks | Why it matters |
 |---|---|---|
-| 1. Tools | gcc, aarch64 gcc, iasl, python3, git, make, QEMU, websockify, and clang, gn and ninja for Hafnium | Prerequisites for building and boot testing |
+| 1. Tools | gcc, aarch64 gcc, iasl, python3, git, make, QEMU, GDB, websockify, and clang, gn and ninja for Hafnium | Prerequisites for building and boot testing |
 | 2. AARCH64 toolchain | `GCC_AARCH64_PREFIX`, gcc target | x86_64 hosts need the cross compiler |
 | 3. Workspace | EDK2 version = pinned `EDK2_REF`, `tools_def` defines `TOOLCHAIN`, `edk2-build` arguments don't interfere with `edksetup.sh` | Reproducibility; regression tests for the GCC5 rename and the Usage issue |
 | 4. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
 | 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, and `FfaStmmTest.efi` to test calls to StandaloneMM; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
 | 7. Graphical window | Over the same connection a browser uses: both the Shell and the log refuse a wrong password, the screen updates, typed commands run in the UEFI Shell, and the log reaches the page live | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
+| 8. Source-level debugging | `NOOPT` only: GDB stops the same request in the UEFI, TF-A, Hafnium and secure partition sources in turn, then in the StandaloneMM driver, and compares the data each layer sees; the firmware keeps running after GDB leaves | Each layer gets its load address from a different place; a wrong one makes breakpoints miss or stop in unrelated code |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -292,6 +296,66 @@ Also:
 - Press `Ctrl-C` in the terminal running the command to quit QEMU.
 
 The window uses port 6080 on the host, bound to `127.0.0.1` only, so other computers cannot connect; the password in the URL changes on every boot. UEFI uses a US keyboard layout.
+
+### Source-level debugging
+
+Use GDB to set breakpoints in C source, step, and inspect variables and call stacks. This works in every layer an FF-A request goes through, and a single GDB follows it from UEFI into the secure world.
+
+1. Build `NOOPT`. It turns off EDK2's optimization, so that stepping and variables are accurate. The output goes to `work/ffa/NOOPT/` and does not affect the `DEBUG` build:
+
+   ```bash
+   ./run.sh make aarch64-ffa NOOPT
+   ```
+
+2. Boot, and wait for `Shell>`:
+
+   ```bash
+   ./run.sh gui aarch64-ffa NOOPT
+   ```
+
+3. Attach from another terminal. QEMU pauses and `(gdb)` appears:
+
+   ```bash
+   ./run.sh debug
+   ```
+
+4. Set a breakpoint and continue. You can set it before the program is loaded; it takes effect when the program loads:
+
+   ```
+   (gdb) break FfaMemShareEntry
+   (gdb) continue
+   ```
+
+5. Run `fs0:FfaMemShare.efi` in the Shell. GDB stops at its first line.
+
+| GDB command | Effect |
+|---|---|
+| `layout src` | Show a source window; `Ctrl-X` then `A` closes it |
+| `next`, `step`, `finish` | Run one line, enter a function, run until the function returns |
+| `print *Message`, `info locals`, `bt` | Show a variable, all local variables, the call stack |
+| `continue`; `Ctrl-C` | Resume; pause |
+| `monitor system_reset` | Reboot with the breakpoints kept, to debug the boot flow |
+| `quit` | Leave; the firmware keeps running |
+
+To follow one FF-A request, set a breakpoint in each layer:
+
+| Layer | Breakpoint | Trigger |
+|---|---|---|
+| UEFI | `break RequestInvert` | `fs0:FfaMemShare.efi` |
+| TF-A (SPMD) | `break spmd_smc_handler if smc_fid == 0xC400006F` | Same; `0xC400006F` is the 64-bit direct request |
+| Hafnium | `break hvc_smc_handler if args.func == 0xC400006F` | Same |
+| Test secure partition | `break mem_invert` | Same |
+| StandaloneMM driver | `break TestHandler` | `load fs0:ArmMmCommunication.efi`, then `fs0:FfaStmmTest.efi` |
+| StandaloneMM core | `break MmEntryPoint` | Same |
+
+Limitations:
+
+- TF-A and Hafnium have no `NOOPT` and stay optimized, so some variables show `<optimized out>`. Many Hafnium functions are merged into their callers and cannot be found by name; use a file and line instead, such as `break api.c:3318`.
+- Attach after the Shell appears. To debug an earlier stage, attach, set the breakpoints, then run `monitor system_reset`. TF-A's BL1 is not included.
+- If you pause for a long time, time-based timeouts in the firmware may expire.
+- Only one `./run.sh debug` can be attached at a time.
+
+GDB connects over a unix socket inside the container, not a network port. `DEBUG` and `RELEASE` builds do not open it.
 
 ### Using ArmFfaLib in your own programs
 
