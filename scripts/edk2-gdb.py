@@ -18,7 +18,8 @@ STMM_FV_BASE = 0x0E803000
 # edk2-qemu 給 QEMU 的 RAM：從 0x40000000 開始，1 GB
 RAM = range(0x40000000, 0x80000000, 0x400000)
 
-for setting in ("architecture aarch64", "pagination off", "confirm off", "breakpoint pending on"):
+# mi-async 讓 VS Code 能在執行中暫停，要在連線前設定；直接使用 GDB 時沒有影響
+for setting in ("architecture aarch64", "pagination off", "confirm off", "breakpoint pending on", "mi-async on"):
     gdb.execute("set " + setting, to_string=True)
 # EDK2 內建的 GDB 工具。載入後也會有 efi 指令，並把 GUID、EFI_STATUS 等型別顯示成看得懂的文字
 sys.path.append(SCRIPTS)
@@ -137,14 +138,17 @@ def add_uefi():
 try:
     gdb.execute(f"target remote {os.environ['EDK2_GDB_SOCKET']}", to_string=True)
 except gdb.error as error:
-    sys.exit(f"錯誤：無法連線到 QEMU。同一時間只能有一個 ./run.sh debug。（{error}）")
+    os.write(2, f"錯誤：無法連線到 QEMU。同一時間只能有一個 ./run.sh debug。（{error}）\n".encode())
+    gdb.execute("quit 1")
 add_fixed()
 add_mm_core()
 ImageLoaded("StandaloneMmCore.dll")
 MmRequest()
 if add_uefi():
     ImageLoaded("DxeCore.dll")
-    print(f"已連線，QEMU 暫停中。載入 {len(images)} 個 EDK2 映像，以及 TF-A、Hafnium 與測試用 Secure Partition 的符號。")
+    message = f"已連線，QEMU 暫停中。載入 {len(images)} 個 EDK2 映像，以及 TF-A、Hafnium 與測試用 Secure Partition 的符號。"
 else:
-    print("已連線，QEMU 暫停中。UEFI 還沒開機到 DXE，所以沒有 UEFI 的符號：請用 quit 離開，等 Shell 出現後再執行一次。")
-print("設定中斷點後輸入 continue 繼續執行。quit 離開，QEMU 會繼續執行。")
+    message = "已連線，QEMU 暫停中。UEFI 還沒開機到 DXE，所以沒有 UEFI 的符號：請用 quit 離開，等 Shell 出現後再執行一次。"
+if "EDK2_GDB_MI" not in os.environ:   # VS Code 不用輸入指令，而且無法正確顯示 GDB 轉送的中文
+    print(message)
+    print("設定中斷點後輸入 continue 繼續執行。quit 離開，QEMU 會繼續執行。")

@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "編譯 NOOPT 韌體",
+      "type": "shell",
+      "command": "./run.sh build && ./run.sh make aarch64-ffa NOOPT",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      // F5 會先執行這個工作。韌體已經在執行時，VS Code 會直接沿用
+      "label": "開機",
+      "type": "shell",
+      "command": "./run.sh gui aarch64-ffa NOOPT",
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": { "regexp": "^錯誤：(.*)$", "message": 1, "kind": "file" },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "用瀏覽器開啟",
+          "endsPattern": "已開機到 UEFI Shell"
+        }
+      }
+    }
+  ]
+}

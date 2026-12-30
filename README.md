@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (37 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window and the debugger; 35 for `DEBUG` and `RELEASE`, which leave out the debugger) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (38 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window and the debugger; 35 for `DEBUG` and `RELEASE`, which leave out the debugger) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -102,6 +102,7 @@ The default 8 GB may be more than WSL2 has; lower it with `MEM=6g` if needed.
 edk2-container/
 ├── Containerfile          # Image definition
 ├── run.sh                 # Entry point on the host
+├── .vscode/               # VS Code debug settings
 ├── LICENSE                # MIT
 ├── ffa/                   # Test secure partition and UEFI test app
 ├── scripts/
@@ -241,7 +242,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
 | 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, and `FfaStmmTest.efi` to test calls to StandaloneMM; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
 | 7. Graphical window | Over the same connection a browser uses: both the Shell and the log refuse a wrong password, the screen updates, typed commands run in the UEFI Shell, and the log reaches the page live | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
-| 8. Source-level debugging | `NOOPT` only: GDB stops the same request in the UEFI, TF-A, Hafnium and secure partition sources in turn, then in the StandaloneMM driver, and compares the data each layer sees; the firmware keeps running after GDB leaves | Each layer gets its load address from a different place; a wrong one makes breakpoints miss or stop in unrelated code |
+| 8. Source-level debugging | `NOOPT` only: GDB stops the same request in the UEFI, TF-A, Hafnium and secure partition sources in turn, then in the StandaloneMM driver, and compares the data each layer sees; the firmware keeps running after GDB leaves; also attaches and pauses the way VS Code does | Each layer gets its load address from a different place; a wrong one makes breakpoints miss or stop in unrelated code |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -299,7 +300,30 @@ The window uses port 6080 on the host, bound to `127.0.0.1` only, so other compu
 
 ### Source-level debugging
 
-Use GDB to set breakpoints in C source, step, and inspect variables and call stacks. This works in every layer an FF-A request goes through, and a single GDB follows it from UEFI into the secure world.
+Set breakpoints in C source, step, and inspect variables and call stacks. This works in every layer an FF-A request goes through, and a single session follows it from UEFI into the secure world.
+
+#### With VS Code
+
+Set up once:
+
+1. Install [VS Code](https://code.visualstudio.com/docs/setup/linux). On Ubuntu, download the `.deb` file (the Arm64 one on an arm64 host) and run `sudo apt install ./<file>.deb`.
+2. Open this repo's folder in VS Code (on Ubuntu, you can run `code .` in the repo). On Windows, first install the [WSL extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl) and use it to open the folder inside WSL2.
+3. When asked at the bottom right, install the recommended extension ([C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools)).
+4. Press `Ctrl+Shift+B` (`Cmd+Shift+B` on a Mac) to build `NOOPT`. It turns off EDK2's optimization, so that stepping and variables are accurate.
+
+Debug:
+
+1. Open `ffa/FfaTestPkg/FfaMemShare.c` and click to the left of line number 40. The red dot is a breakpoint.
+2. Press `F5`. VS Code boots the firmware and attaches; it is ready when the status bar at the bottom changes color.
+3. In the Terminal tab at the bottom, `Ctrl`-click (`Cmd`-click on a Mac) the URL, and type `fs0:FfaMemShare.efi` in the browser's Shell.
+4. VS Code stops at line 40 and shows variables and the call stack on the left. Use the buttons at the top to step (`F10` runs one line, `F11` enters a function) or continue (`F5`).
+
+- You can add breakpoints while the firmware runs. The TF-A, Hafnium and EDK2 sources are under `work/`, and clicking a line number works there too.
+- Stop (`Shift+F5`) also shuts down QEMU. After changing code, stop, build again, then press `F5`.
+- Pause often lands in another CPU's wait loop; select `[1]` in Call Stack for the CPU that UEFI uses.
+- `F5` boots by itself, so first end any other running `./run.sh gui`.
+
+#### With GDB commands
 
 1. Build `NOOPT`. It turns off EDK2's optimization, so that stepping and variables are accurate. The output goes to `work/ffa/NOOPT/` and does not affect the `DEBUG` build:
 
@@ -353,7 +377,7 @@ Limitations:
 - TF-A and Hafnium have no `NOOPT` and stay optimized, so some variables show `<optimized out>`. Many Hafnium functions are merged into their callers and cannot be found by name; use a file and line instead, such as `break api.c:3318`.
 - Attach after the Shell appears. To debug an earlier stage, attach, set the breakpoints, then run `monitor system_reset`. TF-A's BL1 is not included.
 - If you pause for a long time, time-based timeouts in the firmware may expire.
-- Only one `./run.sh debug` can be attached at a time.
+- Only one `./run.sh debug` or VS Code session can be attached at a time.
 
 GDB connects over a unix socket inside the container, not a network port. `DEBUG` and `RELEASE` builds do not open it.
 

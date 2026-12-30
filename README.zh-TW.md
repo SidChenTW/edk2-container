@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 37 項，含 QEMU 開機、FF-A、圖形視窗與除錯測試；`DEBUG` 與 `RELEASE` 不含除錯，為 35 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 38 項，含 QEMU 開機、FF-A、圖形視窗與除錯測試；`DEBUG` 與 `RELEASE` 不含除錯，為 35 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -102,6 +102,7 @@ CONTAINER_ENGINE=podman ./run.sh build
 edk2-container/
 ├── Containerfile          # 映像定義
 ├── run.sh                 # 主機端入口
+├── .vscode/               # VS Code 的除錯設定
 ├── LICENSE                # MIT
 ├── ffa/                   # 測試用 Secure Partition 與 UEFI 測試程式
 ├── scripts/
@@ -241,7 +242,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 5. 產物 | `QEMU_FFA.fd` 存在且非空 | 交付物 |
 | 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫、`FfaStmmTest.efi` 測試呼叫 StandaloneMM；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 | 7. 圖形視窗 | 用與瀏覽器相同的連線，確認 Shell 與 log 都會拒絕錯誤的密碼、畫面會更新、輸入的指令會由 UEFI Shell 執行，且 log 即時送到網頁 | 少了顯示或鍵盤的 driver，視窗仍會開啟，但沒有畫面或不能輸入 |
-| 8. 原始碼層級除錯 | 只在 `NOOPT` 執行：用 GDB 讓同一個請求依序停在 UEFI、TF-A、Hafnium 與 Secure Partition 的原始碼，再停在 StandaloneMM 的 MM driver，並比對各層看到的資料；離開 GDB 後韌體繼續執行 | 各層的載入位址來源不同；算錯時中斷點不會停，或停在不相干的程式碼 |
+| 8. 原始碼層級除錯 | 只在 `NOOPT` 執行：用 GDB 讓同一個請求依序停在 UEFI、TF-A、Hafnium 與 Secure Partition 的原始碼，再停在 StandaloneMM 的 MM driver，並比對各層看到的資料；離開 GDB 後韌體繼續執行；並用與 VS Code 相同的方式連線與暫停 | 各層的載入位址來源不同；算錯時中斷點不會停，或停在不相干的程式碼 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -299,7 +300,30 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 
 ### 原始碼層級除錯
 
-用 GDB 在 C 原始碼設中斷點、單步執行、看變數與呼叫堆疊。FF-A 請求經過的每一層都可以，而且同一個 GDB 就能從 UEFI 一路追到安全世界。
+在 C 原始碼設中斷點、單步執行、看變數與呼叫堆疊。FF-A 請求經過的每一層都可以，而且一次除錯就能從 UEFI 一路追到安全世界。
+
+#### 用 VS Code
+
+準備（只需一次）：
+
+1. 安裝 [VS Code](https://code.visualstudio.com/docs/setup/linux)。在 Ubuntu 上下載 `.deb` 檔（arm64 主機選 Arm64 版），再執行 `sudo apt install ./<檔名>.deb`。
+2. 用 VS Code 開啟本 repo 的資料夾（Ubuntu 上可在 repo 內執行 `code .`）。Windows 要先安裝 [WSL 擴充套件](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl)，再用它開啟 WSL2 內的資料夾。
+3. 右下角詢問是否安裝建議的擴充套件時，選擇安裝（[C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools)）。
+4. 按 `Ctrl+Shift+B`（Mac 是 `Cmd+Shift+B`）編譯 `NOOPT` 版。它關閉 EDK2 的最佳化，單步與變數才會準確。
+
+除錯：
+
+1. 開啟 `ffa/FfaTestPkg/FfaMemShare.c`，在第 40 行的行號左邊點一下，出現紅點就是中斷點。
+2. 按 `F5`。VS Code 會自動開機並連線；下方的狀態列變色時就可以開始。
+3. 在下方的 Terminal 分頁按住 `Ctrl`（Mac 是 `Cmd`）點選網址，在瀏覽器的 Shell 輸入 `fs0:FfaMemShare.efi`。
+4. VS Code 停在第 40 行，左邊顯示變數與呼叫堆疊。用上方的按鈕單步執行（`F10` 執行一行、`F11` 進入函式）或繼續（`F5`）。
+
+- 執行中也可以新增中斷點。TF-A、Hafnium 與 EDK2 的原始碼在 `work/` 底下，一樣可以點行號。
+- 停止（`Shift+F5`）會一併關閉 QEMU。修改程式後，先停止，再重新編譯，然後按 `F5`。
+- 按「暫停」時常會停在其他核心的等待迴圈；在 Call Stack 選擇 `[1]` 就是 UEFI 使用的核心。
+- `F5` 會自己開機，所以要先結束其他執行中的 `./run.sh gui`。
+
+#### 用 GDB 指令
 
 1. 編譯 `NOOPT` 版。它關閉 EDK2 的最佳化，單步與變數才會準確。輸出在 `work/ffa/NOOPT/`，不會影響 `DEBUG` 版：
 
@@ -353,7 +377,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 - TF-A 與 Hafnium 沒有 `NOOPT`，仍有最佳化，部分變數會顯示 `<optimized out>`。Hafnium 的許多函式已合併到呼叫端，用函式名稱設中斷點會找不到，請改用檔名與行號，例如 `break api.c:3318`。
 - 要在 Shell 出現後才連線。要除錯更早的階段，連線後設好中斷點，再執行 `monitor system_reset`。TF-A 的 BL1 不包含在內。
 - 暫停太久時，韌體內依時間判斷的逾時可能會發生。
-- 同一時間只能有一個 `./run.sh debug`。
+- 同一時間只能有一個 `./run.sh debug` 或 VS Code 連線。
 
 GDB 透過容器內的 unix socket 連線，不開網路連接埠；`DEBUG` 與 `RELEASE` 版不會開啟這個功能。
 

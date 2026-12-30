@@ -39,6 +39,8 @@ if [ "${QEMU_GUI:-0}" = 1 ]; then
   echo "用瀏覽器開啟 http://127.0.0.1:6080/#password=$password"
   echo "左半是 UEFI Shell，右半是 DEBUG log；log 也存在主機上的 work/qemu.log"
   echo "按 Ctrl-C 結束 QEMU"
+  # VS Code 也用這行判斷何時可以開始除錯（.vscode/tasks.json）
+  (until grep -aq "Shell>" "$LOG"; do sleep 0.5; done; echo "已開機到 UEFI Shell") &
 else
   CONSOLE=(-nographic)
 fi
