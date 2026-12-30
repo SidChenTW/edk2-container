@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# 用法: edk2-build [aarch64-ffa] [DEBUG|RELEASE]
+# 用法: edk2-build [aarch64-ffa] [DEBUG|RELEASE|NOOPT]
 set -euo pipefail
 TARGET=${1:-aarch64-ffa}
 BUILD_TYPE=${2:-${BUILD_TYPE:-DEBUG}}
 # 先檢查參數，打錯時不必等下載完才知道
 if [ "$TARGET" != aarch64-ffa ]; then echo "未知目標: $TARGET (aarch64-ffa)" >&2; exit 1; fi
 case "$BUILD_TYPE" in
-  DEBUG|RELEASE) ;;
-  *) echo "未知 build 類型: $BUILD_TYPE (DEBUG|RELEASE)" >&2; exit 1 ;;
+  DEBUG|RELEASE|NOOPT) ;;
+  *) echo "未知 build 類型: $BUILD_TYPE (DEBUG|RELEASE|NOOPT)" >&2; exit 1 ;;
 esac
 EDK2_DIR=${EDK2_DIR:-/work/edk2}
 EDK2_REF_SET=${EDK2_REF+1}
@@ -82,7 +82,9 @@ export ${TOOLCHAIN}_AARCH64_PREFIX=aarch64-linux-gnu-   # 舊版 GCC5 相容
 # 編譯測試用 Secure Partition。用法: build_sp <名稱> <載入位址>（與 <名稱>.dts 的 load-address 相同）
 # Secure Partition 沒有 C 函式庫；不用浮點暫存器，因為 TF-A 預設不會替它保存
 build_sp() {
-  aarch64-linux-gnu-gcc -O2 -Wall -Werror -ffreestanding -mgeneral-regs-only -mstrict-align -fno-stack-protector -fno-pie \
+  local opt=-O2
+  if [ "$BUILD_TYPE" = NOOPT ]; then opt=-O0; fi
+  aarch64-linux-gnu-gcc "$opt" -g -Wall -Werror -ffreestanding -mgeneral-regs-only -mstrict-align -fno-stack-protector -fno-pie \
     -nostdlib -static -DSP_BASE="$2" -Wl,--defsym=SP_BASE="$2" -Wl,--build-id=none -T "$FFA_SRC/sp/ffa-test-sp.ld" \
     -o "$out/$1.elf" "$FFA_SRC/sp/ffa-test-sp.S" "$FFA_SRC/sp/ffa-test-sp-mem.c"
   aarch64-linux-gnu-objcopy -O binary "$out/$1.elf" "$out/$1.bin"
@@ -91,8 +93,8 @@ build_sp() {
 # AARCH64 加上 FF-A：TF-A + Hafnium（S-EL2 SPMC）+ 測試用 Secure Partition + 未修改的 EDK2。
 # TF-A 會把 EDK2 載入 RAM 執行，所以用可重定位的 ArmVirtQemuKernel，不是從 flash 執行的 ArmVirtQemu
 build_aarch64_ffa() {
-  local out=$FFA_OUT/$BUILD_TYPE debug=0
-  if [ "$BUILD_TYPE" = DEBUG ]; then debug=1; fi
+  local out=$FFA_OUT/$BUILD_TYPE debug=1 tfa_type=debug   # TF-A 沒有 NOOPT，使用它的 DEBUG
+  if [ "$BUILD_TYPE" = RELEASE ]; then debug=0 tfa_type=release; fi
 
   if [ ! -e "$TFA_DIR/.git" ]; then
     rm -rf "$TFA_DIR.partial"
@@ -153,7 +155,7 @@ build_aarch64_ffa() {
     SP_LAYOUT_FILE="$out/sp-layout.json" \
     BL33="$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/FV/QEMU_EFI.fd" \
     all fip
-  cp "$out/tf-a/qemu/${BUILD_TYPE,,}/qemu_fw.bios" "$out/QEMU_FFA.fd"
+  cp "$out/tf-a/qemu/$tfa_type/qemu_fw.bios" "$out/QEMU_FFA.fd"
   cp "Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/"{Ffa{Test,LibTest,LibTestDxe,MemShare,DirectMsg2,MultiSp,MultiCore,StmmTest},ArmPsciMpServicesDxe,ArmMmCommunication}.efi "$out/"
 }
 

@@ -29,7 +29,7 @@ jobs:
       matrix:
         host: [ubuntu-24.04, ubuntu-24.04-arm]
         engine: [docker, podman]
-        build_type: [DEBUG, RELEASE]
+        build_type: [DEBUG, RELEASE, NOOPT]
     runs-on: ${{ matrix.host }}
     timeout-minutes: 60
     env:
@@ -48,11 +48,12 @@ jobs:
         run: ./run.sh make aarch64-ffa "$BUILD_TYPE"
       - name: Test, including QEMU boot
         run: ./run.sh test
-      - name: Graphical window is reachable from this host only
+      - name: Graphical window is reachable from this host only, and the debugger attaches to it
         run: |
           ./run.sh gui &
           curl --retry 30 --retry-delay 1 --retry-all-errors -m 5 -fsS -o /dev/null http://127.0.0.1:6080/
           if curl -sS -m 5 -o /dev/null "http://$(hostname -I | cut -d' ' -f1):6080/"; then exit 1; fi
+          if [ "$BUILD_TYPE" = NOOPT ]; then timeout 60 sh -c "until ./run.sh debug -batch -ex 'info threads' | grep -F 'CPU#3'; do sleep 1; done"; fi
           "$CONTAINER_ENGINE" stop $("$CONTAINER_ENGINE" ps -q)
       - name: Upload test logs
         if: failure()
@@ -68,7 +69,7 @@ jobs:
       fail-fast: false
       matrix:
         engine: [docker, podman]
-        build_type: [DEBUG, RELEASE]
+        build_type: [DEBUG, RELEASE, NOOPT]
         include:
           - engine: docker
             packages: docker.io docker-buildx
@@ -102,10 +103,11 @@ jobs:
         run: cd ~/edk2-container && ./run.sh make aarch64-ffa "$BUILD_TYPE"
       - name: Test, including QEMU boot
         run: cd ~/edk2-container && ./run.sh test
-      - name: Graphical window is reachable from this host only
+      - name: Graphical window is reachable from this host only, and the debugger attaches to it
         run: |
           cd ~/edk2-container
           ./run.sh gui &
           curl --retry 30 --retry-delay 1 --retry-all-errors -m 5 -fsS -o /dev/null http://127.0.0.1:6080/
           if curl -sS -m 5 -o /dev/null "http://$(hostname -I | cut -d' ' -f1):6080/"; then exit 1; fi
+          if [ "$BUILD_TYPE" = NOOPT ]; then timeout 60 sh -c "until ./run.sh debug -batch -ex 'info threads' | grep -F 'CPU#3'; do sleep 1; done"; fi
           "$CONTAINER_ENGINE" stop $("$CONTAINER_ENGINE" ps -q)

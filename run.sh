@@ -2,17 +2,18 @@
 # 主機端入口（Mac、Linux、Windows 的 WSL2）。用法:
 #   ./run.sh build              建立映像
 #   ./run.sh shell              進入互動 shell
-#   ./run.sh make [aarch64-ffa] [DEBUG|RELEASE]
-#   ./run.sh qemu [aarch64-ffa] [DEBUG|RELEASE]   用 QEMU 開機到 UEFI Shell
-#   ./run.sh gui  [aarch64-ffa] [DEBUG|RELEASE]   同上，在瀏覽器並排顯示 Shell 與 DEBUG log
+#   ./run.sh make [aarch64-ffa] [DEBUG|RELEASE|NOOPT]
+#   ./run.sh qemu [aarch64-ffa] [DEBUG|RELEASE|NOOPT]   用 QEMU 開機到 UEFI Shell
+#   ./run.sh gui  [aarch64-ffa] [DEBUG|RELEASE|NOOPT]   同上，在瀏覽器並排顯示 Shell 與 DEBUG log
+#   ./run.sh debug [GDB 參數...]    用 GDB 連到執行中的 qemu 或 gui（在另一個終端機執行）
 #   ./run.sh test               環境驗證測試
 # 容器工具自動偵測，可用 CONTAINER_ENGINE=docker|podman 指定
 set -euo pipefail
 cd "$(dirname "$0")"
 IMAGE=edk2-dev
 
-usage() { sed -n '2,9p' "$0"; exit 1; }
-case "${1:-}" in build|shell|make|qemu|gui|test) ;; *) usage ;; esac
+usage() { sed -n '2,10p' "$0"; exit 1; }
+case "${1:-}" in build|shell|make|qemu|gui|debug|test) ;; *) usage ;; esac
 
 detect_engine() {
   local e
@@ -36,6 +37,19 @@ fi
 image_id=$("$ENGINE" images -q "$IMAGE")   # 連不到 docker 時，會顯示原本的錯誤並在此結束
 if [ -z "$image_id" ]; then
   echo "錯誤：找不到映像 $IMAGE，請先執行 ./run.sh build" >&2; exit 1
+fi
+
+if [ "$1" = debug ]; then
+  shift
+  running=$("$ENGINE" ps -q --filter label=edk2-dev.qemu)
+  case $(($(wc -w <<<"$running"))) in   # Mac 的 wc 會在數字前面加空白
+    1) ;;
+    0) echo "錯誤：沒有執行中的 QEMU，請先在另一個終端機執行 ./run.sh gui aarch64-ffa NOOPT" >&2; exit 1 ;;
+    *) echo "錯誤：有多個執行中的 QEMU，請只留下要除錯的那一個" >&2; exit 1 ;;
+  esac
+  EXEC_OPTS=(-i)
+  if [ -t 0 ] && [ -t 1 ]; then EXEC_OPTS+=(-t); fi
+  exec "$ENGINE" exec "${EXEC_OPTS[@]}" "$running" edk2-gdb "$@"
 fi
 
 mkdir -p work
@@ -77,8 +91,8 @@ done
 case "$1" in
   shell) exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" ;;
   make)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" edk2-build "$@" ;;
-  qemu)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" "$IMAGE" edk2-qemu "$@" ;;
+  qemu)  shift; exec "$ENGINE" run "${RUN_OPTS[@]}" --label edk2-dev.qemu "$IMAGE" edk2-qemu "$@" ;;
   # 只綁定 127.0.0.1，其他電腦連不到
-  gui)   shift; exec "$ENGINE" run "${RUN_OPTS[@]}" --publish 127.0.0.1:6080:6080 --env QEMU_GUI=1 "$IMAGE" edk2-qemu "$@" ;;
+  gui)   shift; exec "$ENGINE" run "${RUN_OPTS[@]}" --label edk2-dev.qemu --publish 127.0.0.1:6080:6080 --env QEMU_GUI=1 "$IMAGE" edk2-qemu "$@" ;;
   test)  exec "$ENGINE" run "${RUN_OPTS[@]}" --volume "$PWD/tests:/tests$VOL_SUFFIX" "$IMAGE" bash /tests/env-test.sh ;;
 esac

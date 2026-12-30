@@ -19,7 +19,7 @@ skip() { echo "SKIP  $1（$2）"; SKIP=$((SKIP+1)); }
 FFA_DIR=/work/ffa/$BUILD_TYPE
 
 echo "== 1. 映像內的工具 =="
-for t in gcc aarch64-linux-gnu-gcc iasl python3 git make qemu-system-aarch64 edk2-qemu websockify gn ninja /usr/lib/llvm-22/bin/clang; do
+for t in gcc aarch64-linux-gnu-gcc iasl python3 git make qemu-system-aarch64 edk2-qemu gdb-multiarch websockify gn ninja /usr/lib/llvm-22/bin/clang; do
   if command -v "$t" >/dev/null; then ok "工具存在：$t"
   else bad "工具存在：$t" "EDK2 build 或 QEMU 測試需要它；缺少代表 Containerfile 套件清單被改壞或映像沒重建"; fi
 done
@@ -159,6 +159,35 @@ while data := r.read1(): sys.stdout.buffer.write(data); sys.stdout.flush()' "$1"
   else bad "在視窗輸入的指令會由 UEFI Shell 執行，log 即時送到網頁" "視窗要能操作才有用，而 log 要能在旁邊即時查看，才能與 Shell 畫面分開" "沒看到 $MARKER，見 $GUI_STREAM"; fi
   kill $stream 2>/dev/null
   kill $gui 2>/dev/null; wait $gui 2>/dev/null
+fi
+
+echo "== 8. 原始碼層級除錯（./run.sh debug）=="
+# 開機到 Shell 後才連線（與實際使用相同），再執行測試程式，由 gdb-ffa.py 在每一層停下來檢查。
+GDB_ESP=$LOG_DIR/esp-gdb
+GDB_LOG=$LOG_DIR/gdb.log
+GDB_QEMU_LOG=$LOG_DIR/qemu-gdb.log
+if [ "$BUILD_TYPE" != NOOPT ]; then skip "原始碼層級除錯" "只有 NOOPT 版支援"
+elif [ "${SKIP_QEMU:-0}" = 1 ]; then skip "原始碼層級除錯" "SKIP_QEMU=1"
+elif [ ! -s "$FD" ] || [ ! -s "$SHELL_EFI" ]; then skip "原始碼層級除錯" "韌體不存在，見第 5 節"
+else
+  rm -rf "$GDB_ESP" "$GDB_LOG" "$GDB_QEMU_LOG"
+  keys=$(mktemp -u); mkfifo "$keys"
+  ESP_DIR=$GDB_ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa NOOPT <"$keys" >"$GDB_QEMU_LOG" 2>&1 &
+  qemu=$!
+  exec 3>"$keys"   # 保持開啟，否則 QEMU 會讀到輸入結束
+  until grep -aq "Shell>" "$GDB_QEMU_LOG" 2>/dev/null || ! kill -0 $qemu 2>/dev/null; do sleep 1; done
+  timeout "$QEMU_TIMEOUT" edk2-gdb -batch -x /tests/gdb-ffa.py >"$GDB_LOG" 2>&1 3>&- &
+  gdb=$!
+  until grep -q "continue" "$GDB_LOG" 2>/dev/null || ! kill -0 $gdb 2>/dev/null; do sleep 1; done
+  for c in fs0:FfaMemShare.efi 'load fs0:ArmMmCommunication.efi' fs0:FfaStmmTest.efi; do printf '%s\r' "$c" >&3; sleep 1; done
+  wait $gdb
+  if grep -q "^GDB_TEST_PASS" "$GDB_LOG"; then ok "GDB 能在 UEFI、TF-A、Hafnium、Secure Partition 與 StandaloneMM 的原始碼停下來"
+  else bad "GDB 能在 UEFI、TF-A、Hafnium、Secure Partition 與 StandaloneMM 的原始碼停下來" "各層的載入位址來源不同；只要一層算錯，中斷點就不會停，或停在不相干的程式碼。測試比對每一層看到的是同一筆請求" "$(grep -m1 Error "$GDB_LOG")，見 $GDB_LOG"; fi
+  # GDB 離開後 QEMU 要繼續執行，StandaloneMM 測試才會完成
+  if timeout 30 sh -c "until grep -aq FFA_STMM_PASS '$GDB_QEMU_LOG'; do sleep 1; done"; then ok "離開 GDB 後，韌體繼續正常執行"
+  else bad "離開 GDB 後，韌體繼續正常執行" "除錯不應改變韌體的行為；若中斷點沒有清除，之後就會停住" "見 $GDB_QEMU_LOG"; fi
+  exec 3>&-
+  kill $qemu 2>/dev/null; wait $qemu 2>/dev/null; rm -f "$keys"
 fi
 
 echo

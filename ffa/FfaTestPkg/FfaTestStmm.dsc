@@ -14,7 +14,7 @@
   DSC_SPECIFICATION              = 0x0001001C
   OUTPUT_DIRECTORY               = Build/FfaTestStmm
   SUPPORTED_ARCHITECTURES        = AARCH64
-  BUILD_TARGETS                  = DEBUG|RELEASE
+  BUILD_TARGETS                  = DEBUG|RELEASE|NOOPT
   SKUID_IDENTIFIER               = DEFAULT
   FLASH_DEFINITION               = FfaTestPkg/FfaTestStmm.fdf
 
