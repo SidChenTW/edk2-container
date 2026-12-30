@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (41 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window, the debugger and the boot log; 38 for `DEBUG`, which leaves out the debugger; 35 for `RELEASE`, which also leaves out the boot log) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (42 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window, the debugger and the boot log; 39 for `DEBUG`, which leaves out the debugger; 35 for `RELEASE`, which also leaves out the boot log) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -243,7 +243,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, and `FfaStmmTest.efi` to test calls to StandaloneMM; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
 | 7. Graphical window | Over the same connection a browser uses: both the Shell and the log refuse a wrong password, the screen updates, typed commands run in the UEFI Shell, and the log reaches the page live | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
 | 8. Source-level debugging | `NOOPT` only: GDB stops the same request in the UEFI, TF-A, Hafnium and secure partition sources in turn, then in the StandaloneMM driver, and compares the data each layer sees; the firmware keeps running after GDB leaves; also attaches and pauses the way VS Code does | Each layer gets its load address from a different place; a wrong one makes breakpoints miss or stop in unrelated code |
-| 9. Boot log on disk | `DEBUG` and `NOOPT` only: compares the log on disk with the serial port; runs `BootLogTest.efi`, which hangs forever, and checks that the messages before the hang are on disk and that the previous boot's log is kept | A log is needed most when the firmware hangs; saving it only on a clean shutdown would not help |
+| 9. Boot log on disk | `DEBUG` and `NOOPT` only: compares the log on disk with the serial port; runs `BootLogTest.efi`, which hangs forever, and checks that the messages before the hang are on disk and that the previous boot's log is kept; resets before the disk is found and checks that the log of that boot is recovered | A log is needed most when the firmware hangs; saving it only on a clean shutdown would not help |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -305,20 +305,28 @@ The window uses port 6080 on the host, bound to `127.0.0.1` only, so other compu
 
 | File in UEFI | File on the host | Content |
 |---|---|---|
-| `fs0:\BOOTLOG.TXT` | `work/esp/bootlog.txt` | This boot |
-| `fs0:\BOOTLOG.OLD` | `work/esp/bootlog.old` | The previous boot. After a failed boot, boot again and its log is here |
+| `fs0:\BOOTLOG.TXT` | `work/esp/bootlog.txt` | This boot. After a reset without a power loss, it starts with what the previous boot left in memory |
+| `fs0:\BOOTLOG.OLD` | `work/esp/bootlog.old` | The previous `BOOTLOG.TXT` |
 
 The disk only becomes available late in the boot, so the log goes to memory first (EDK2's own `MemDebugLogLib`, 2 MB), and `ffa/FfaTestPkg/BootLogLib/` saves what is new to disk every second. When the firmware hangs, at most about the last second is missing; the log is saved once more before the operating system takes over and before a reset. Only a disk with an `\EFI` directory is written to.
+
+When the firmware hangs before it finds the disk, the log is only in memory. **Reset without turning the power off**, and the next boot puts it at the start of `BOOTLOG.TXT`, with `===== BootLog: this boot =====` between the two boots. In QEMU:
+
+- `./run.sh qemu`: press `Ctrl-A` then `C`, type `system_reset`, then press `Ctrl-A`, `C` again to get back to the firmware.
+- `./run.sh debug`: type `monitor system_reset`.
+- Quitting QEMU is a power loss, and the log in memory is gone. With `./run.sh gui`, read `work/qemu.log` instead.
 
 Limitations:
 
 - Only UEFI `DEBUG` messages. TF-A, Hafnium, the secure partitions and StandaloneMM print directly to the serial port, where UEFI cannot read them; `work/qemu.log` from `./run.sh gui` has everything. The very first UEFI line, printed before the buffer is ready, and the firmware version, written straight to the serial port, are not included either.
-- If the firmware hangs before it finds the disk, there is no log of that boot on disk. If it stops with interrupts off or at a high TPL, messages from the last second may be missing.
+- Recovering the log from memory needs the next boot to get as far as finding the disk. On real hardware, the reset must also leave memory intact, and the last few lines can be lost if the CPU cache had not written them back. Tested in QEMU only.
+- If the firmware stops with interrupts off or at a high TPL, messages from the last second may be missing.
+- At most 2 MB is recovered from memory; when there was more, only the newer part is left.
 - At most about 16 MB is saved per boot, so that the disk cannot fill up.
 - The log contains memory addresses and is not encrypted. `RELEASE` builds have no DEBUG messages and do not include this feature.
 - Saving allocates memory, so a boot loader's first `ExitBootServices` call can fail; it has to get the memory map again and retry, as the UEFI specification requires.
 
-To use it on your own platform, attach `BootLogLib.inf` to the firmware's `BdsDxe.inf` and set `MemDebugLogLib`, as in `ffa/FfaTestPkg/FfaTestPkg.dsc`. `StmmMemoryInitLib` reserves the memory buffer here; another platform has to do that its own way.
+To use it on your own platform, attach `BootLogLib.inf` to the firmware's `BdsDxe.inf` and set `MemDebugLogLib`, as in `ffa/FfaTestPkg/FfaTestPkg.dsc`. `StmmMemoryInitLib` initializes and reserves the memory buffer here; another platform has to do that its own way.
 
 ### Source-level debugging
 

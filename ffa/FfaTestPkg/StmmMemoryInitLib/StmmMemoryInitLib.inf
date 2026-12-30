@@ -28,9 +28,11 @@
   ArmMmuLib
   ArmVirtMemInfoLib
   BaseLib
+  BaseMemoryLib
   CacheMaintenanceLib
   DebugLib
   HobLib
+  MemDebugLogLib
   PcdLib
 
 [Guids]
@@ -44,7 +46,7 @@
   gArmTokenSpaceGuid.PcdMmBufferBase
   gArmTokenSpaceGuid.PcdMmBufferSize
   gUefiOvmfPkgTokenSpaceGuid.PcdOvmfEarlyMemDebugLogBase
-  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfEarlyMemDebugLogSize
+  gUefiOvmfPkgTokenSpaceGuid.PcdMemDebugLogPages
 
 [Pcd]
   gArmTokenSpaceGuid.PcdSystemMemoryBase

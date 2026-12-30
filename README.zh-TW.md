@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 41 項，含 QEMU 開機、FF-A、圖形視窗、除錯與開機 log 測試；`DEBUG` 不含除錯，為 38 項；`RELEASE` 也不含開機 log，為 35 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 42 項，含 QEMU 開機、FF-A、圖形視窗、除錯與開機 log 測試；`DEBUG` 不含除錯，為 39 項；`RELEASE` 也不含開機 log，為 35 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -243,7 +243,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫、`FfaStmmTest.efi` 測試呼叫 StandaloneMM；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 | 7. 圖形視窗 | 用與瀏覽器相同的連線，確認 Shell 與 log 都會拒絕錯誤的密碼、畫面會更新、輸入的指令會由 UEFI Shell 執行，且 log 即時送到網頁 | 少了顯示或鍵盤的 driver，視窗仍會開啟，但沒有畫面或不能輸入 |
 | 8. 原始碼層級除錯 | 只在 `NOOPT` 執行：用 GDB 讓同一個請求依序停在 UEFI、TF-A、Hafnium 與 Secure Partition 的原始碼，再停在 StandaloneMM 的 MM driver，並比對各層看到的資料；離開 GDB 後韌體繼續執行；並用與 VS Code 相同的方式連線與暫停 | 各層的載入位址來源不同；算錯時中斷點不會停，或停在不相干的程式碼 |
-| 9. 開機 log 存到磁碟 | 在 `DEBUG` 與 `NOOPT` 執行：比對磁碟上的 log 與序列埠；執行會永遠停住的 `BootLogTest.efi`，確認停住前的訊息已在磁碟上，且上一次開機的 log 有保留 | 最需要 log 的時候是韌體當掉時，只在正常關機時存檔沒有幫助 |
+| 9. 開機 log 存到磁碟 | 在 `DEBUG` 與 `NOOPT` 執行：比對磁碟上的 log 與序列埠；執行會永遠停住的 `BootLogTest.efi`，確認停住前的訊息已在磁碟上，且上一次開機的 log 有保留；在找到磁碟之前重新啟動，確認能取回那次的 log | 最需要 log 的時候是韌體當掉時，只在正常關機時存檔沒有幫助 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -305,20 +305,28 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 
 | UEFI 內的檔案 | 主機上的檔案 | 內容 |
 |---|---|---|
-| `fs0:\BOOTLOG.TXT` | `work/esp/bootlog.txt` | 這次開機 |
-| `fs0:\BOOTLOG.OLD` | `work/esp/bootlog.old` | 上一次開機。開機失敗後再開一次機，失敗那次的 log 在這裡 |
+| `fs0:\BOOTLOG.TXT` | `work/esp/bootlog.txt` | 這次開機。重新啟動而沒有斷電時，開頭會先有上一次開機留在記憶體的 log |
+| `fs0:\BOOTLOG.OLD` | `work/esp/bootlog.old` | 前一個 `BOOTLOG.TXT` |
 
 磁碟在開機後段才能使用，所以 log 先放在記憶體（EDK2 內建的 `MemDebugLogLib`，2 MB），再由 `ffa/FfaTestPkg/BootLogLib/` 每秒把新增的部分存到磁碟。韌體卡住時，磁碟上最多只少最後約一秒；作業系統接手與重開機之前會再存一次。只會寫入有 `\EFI` 目錄的磁碟。
+
+找到磁碟之前就卡住時，log 只在記憶體。這時**重新啟動，不要斷電**，下一次開機會把它放在 `BOOTLOG.TXT` 的開頭，兩次開機之間有 `===== BootLog: this boot =====` 分隔。在 QEMU 的做法：
+
+- `./run.sh qemu`：按 `Ctrl-A` 再按 `C`，輸入 `system_reset`，再按一次 `Ctrl-A`、`C` 回到韌體的畫面。
+- `./run.sh debug`：輸入 `monitor system_reset`。
+- 結束 QEMU 等於斷電，記憶體的 log 會消失。`./run.sh gui` 請直接看 `work/qemu.log`。
 
 限制：
 
 - 只有 UEFI 的 `DEBUG` 訊息。TF-A、Hafnium、Secure Partition 與 StandaloneMM 直接輸出到序列埠，UEFI 讀不到；需要時請看 `./run.sh gui` 的 `work/qemu.log`，它包含全部。UEFI 最開頭在緩衝區準備好之前的一行，以及直接寫到序列埠的韌體版本，也不包含在內。
-- 找到磁碟之前就卡住時，磁碟上不會有這次的 log。韌體停在中斷關閉或高 TPL 的狀態時，最後一秒內的訊息也可能沒存到。
+- 取回記憶體的 log，需要下一次開機能走到找到磁碟的階段。在實體機器上，還要重新啟動時不清除記憶體；CPU 快取中還沒寫回的最後幾行可能遺失。目前只在 QEMU 測試過。
+- 韌體停在中斷關閉或高 TPL 的狀態時，最後一秒內的訊息也可能沒存到。
+- 從記憶體取回的 log 最多 2 MB，超過時只有較新的部分。
 - 每次開機最多存約 16 MB，避免寫滿磁碟。
 - log 含有記憶體位址，而且沒有加密。`RELEASE` 版沒有 DEBUG 訊息，也不包含這個功能。
 - 存檔會配置記憶體，所以開機程式第一次呼叫 `ExitBootServices` 可能失敗，需要照 UEFI 規範重新取得記憶體配置表再呼叫。
 
-用在自己的平台時，把 `BootLogLib.inf` 附加到韌體內的 `BdsDxe.inf`，並設定 `MemDebugLogLib`，寫法見 `ffa/FfaTestPkg/FfaTestPkg.dsc`；記憶體緩衝區由 `StmmMemoryInitLib` 保留，換平台時要改成自己的做法。
+用在自己的平台時，把 `BootLogLib.inf` 附加到韌體內的 `BdsDxe.inf`，並設定 `MemDebugLogLib`，寫法見 `ffa/FfaTestPkg/FfaTestPkg.dsc`；記憶體緩衝區由 `StmmMemoryInitLib` 初始化並保留，換平台時要改成自己的做法。
 
 ### 原始碼層級除錯
 

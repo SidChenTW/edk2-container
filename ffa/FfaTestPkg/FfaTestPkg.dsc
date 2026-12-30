@@ -28,9 +28,11 @@
   MemDebugLogLib|OvmfPkg/Library/MemDebugLogLib/MemDebugLogRtLib.inf
 
 [PcdsFixedAtBuild]
-  # 緊接在下面的 PcdMmBufferBase 之前。2 MB 是 MemDebugLogLib 的上限
+  # 緊接在下面的 PcdMmBufferBase 之前。0x200 頁（2 MB）是 MemDebugLogLib 的上限
   gUefiOvmfPkgTokenSpaceGuid.PcdOvmfEarlyMemDebugLogBase|0x5fc00000
-  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfEarlyMemDebugLogSize|0x200000
+  gUefiOvmfPkgTokenSpaceGuid.PcdMemDebugLogPages|0x200
+  # 設為 0，MemDebugLogLib 才不會在一開機就清除緩衝區；改由 StmmMemoryInitLib 先保留上一次開機的 log 再清除
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfEarlyMemDebugLogSize|0
 !endif
 
 [PcdsFixedAtBuild]

@@ -1,5 +1,8 @@
 /** @file
-  把開機過程的 DEBUG log 存到系統磁碟的 \BOOTLOG.TXT，上一次開機的留在 \BOOTLOG.OLD。
+  把開機過程的 DEBUG log 存到系統磁碟：
+  - \BOOTLOG.TXT：這次開機。重新啟動而沒有斷電時，開頭會先放上一次開機留在記憶體的 log，
+    所以找到磁碟之前就停住的那次也能取回
+  - \BOOTLOG.OLD：前一個 BOOTLOG.TXT
 
   磁碟在開機後段才能使用，所以 EDK2 的 MemDebugLogLib 從第一行 DEBUG 起就先把 log 放在記憶體。
   這個 library 每秒把新增的部分接到檔案後面；韌體卡住時，磁碟上最多只少最後約一秒。
@@ -13,6 +16,7 @@
 #include <PiDxe.h>
 #include <Guid/EventGroup.h>
 #include <Guid/FileInfo.h>
+#include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
 #include <Library/HobLib.h>
@@ -30,10 +34,105 @@
 #define MAX_FILE_SIZE  SIZE_16MB
 
 STATIC MEM_DEBUG_LOG_HDR  *mLog;
+STATIC MEM_DEBUG_LOG_HDR  *mOldLog;   // 上一次開機的 log，沒有時為 NULL
 STATIC EFI_HANDLE         mVolume;     // 存放 log 的磁碟，還沒找到時為 NULL
 STATIC UINT64             mSaved;      // log 緩衝區內，下一個要存的位置
 STATIC UINT64             mFileSize;
 STATIC BOOLEAN            mStopped;
+
+/**
+  寫入 log 緩衝區的一段。緩衝區是環狀的，寫滿後從頭覆蓋，所以 End 可能小於 Start。
+**/
+STATIC
+EFI_STATUS
+WriteLog (
+  IN EFI_FILE_PROTOCOL  *File,
+  IN MEM_DEBUG_LOG_HDR  *Log,
+  IN UINT64             Start,
+  IN UINT64             End
+  )
+{
+  EFI_STATUS  Status;
+  UINT8       *Data;
+  UINTN       Size;
+
+  Data = (UINT8 *)Log + Log->HeaderSize;
+  if (End < Start) {
+    Size   = (UINTN)(Log->DebugLogSize - Start);
+    Status = File->Write (File, &Size, Data + Start);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    Start = 0;
+  }
+
+  Size = (UINTN)(End - Start);
+  return File->Write (File, &Size, Data + Start);
+}
+
+/**
+  找出上一次開機的 log 的結尾。
+
+  這次開機在保留舊 log 之前，EDK2 會先印出一行韌體本身的載入位址，並接在舊 log 後面。要去掉它，
+  因為韌體卡住時，最後一行就是判斷位置的依據。這行的 EntryPoint 一定是 0，載入 driver 時則不會是 0。
+**/
+STATIC
+UINT64
+FindOldLogEnd (
+  VOID
+  )
+{
+  CONST CHAR8  *Data;
+  UINT64       Line;
+
+  Data = (CONST CHAR8 *)mOldLog + mOldLog->HeaderSize;
+  Line = mOldLog->DebugLogTailOffset;
+  if (Line > 0) {
+    // 從結尾的換行字元之前，往回找到這一行的開頭
+    for (Line--; (Line > 0) && (Data[Line - 1] != '\n'); Line--) {
+    }
+  }
+
+  if ((AsciiStrnCmp (Data + Line, "Loading driver at 0x", 20) == 0) &&
+      (AsciiStrnCmp (Data + Line + 31, " EntryPoint=0x00000000000", 25) == 0))
+  {
+    return Line;
+  }
+
+  return mOldLog->DebugLogTailOffset;
+}
+
+/**
+  把上一次開機留在記憶體的 log 寫到新檔案的開頭。
+
+  不另外存成一個檔案：檔案時有時無，就需要刪除過期的，而 QEMU 的虛擬磁碟（vvfat）遇到新檔案
+  重複使用剛刪除的小檔案的空間時會當掉。
+**/
+STATIC
+EFI_STATUS
+WriteOldLog (
+  IN EFI_FILE_PROTOCOL  *File
+  )
+{
+  STATIC CONST CHAR8  Begin[] = "===== BootLog: previous boot, recovered from memory =====\n";
+  STATIC CONST CHAR8  End[]   = "===== BootLog: this boot =====\n";
+  EFI_STATUS          Status;
+  UINTN               Size;
+
+  Size   = sizeof (Begin) - 1;
+  Status = File->Write (File, &Size, (VOID *)Begin);
+  if (!EFI_ERROR (Status)) {
+    Status = WriteLog (File, mOldLog, mOldLog->DebugLogHeadOffset, FindOldLogEnd ());
+  }
+
+  if (!EFI_ERROR (Status)) {
+    Size   = sizeof (End) - 1;
+    Status = File->Write (File, &Size, (VOID *)End);
+  }
+
+  return Status;
+}
 
 /**
   把上一次開機的 log 改名保留，再建立新的檔案。
@@ -153,27 +252,18 @@ OpenLogFile (
     Root->Close (Root);
     if (!EFI_ERROR (Status)) {
       mVolume = Handles[Index];
+      if (mOldLog != NULL) {
+        Status = WriteOldLog (*File);
+        DEBUG ((DEBUG_ERROR, "BootLog: recovered the previous boot from memory: %r\n", Status));
+        Status = EFI_SUCCESS;
+      }
+
       break;
     }
   }
 
   FreePool (Handles);
   return Status;
-}
-
-STATIC
-EFI_STATUS
-Append (
-  IN EFI_FILE_PROTOCOL  *File,
-  IN UINT64             Start,
-  IN UINT64             End
-  )
-{
-  UINTN  Size;
-
-  Size       = (UINTN)(End - Start);
-  mFileSize += Size;
-  return File->Write (File, &Size, (UINT8 *)mLog + mLog->HeaderSize + Start);
 }
 
 /**
@@ -210,22 +300,14 @@ SaveLog (
     goto Done;
   }
 
-  // 緩衝區是環狀的，寫滿後從頭覆蓋
   if ((mFileSize == 0) && (mLog->Truncated != 0)) {
     mSaved = mLog->DebugLogHeadOffset;
     DEBUG ((DEBUG_ERROR, "BootLog: the memory buffer overflowed, the start of the log is missing\n"));
   }
 
-  if (Tail < mSaved) {
-    Status = Append (File, mSaved, mLog->DebugLogSize);
-    mSaved = 0;
-  }
-
-  if (!EFI_ERROR (Status)) {
-    Status = Append (File, mSaved, Tail);
-    mSaved = Tail;
-  }
-
+  Status     = WriteLog (File, mLog, mSaved, Tail);
+  mFileSize += (Tail < mSaved) ? mLog->DebugLogSize - mSaved + Tail : Tail - mSaved;
+  mSaved     = Tail;
   File->Close (File);
 
   if (EFI_ERROR (Status) || (mFileSize >= MAX_FILE_SIZE)) {
@@ -282,6 +364,12 @@ BootLogLibConstructor (
   }
 
   mLog = (MEM_DEBUG_LOG_HDR *)(UINTN)((MEM_DEBUG_LOG_HOB_DATA *)GET_GUID_HOB_DATA (Hob))->MemDebugLogBufAddr;
+
+  // 第二個 HOB 是上一次開機的 log，由 StmmMemoryInitLib 從記憶體保留下來
+  Hob = GetNextGuidHob (&gMemDebugLogHobGuid, GET_NEXT_HOB (Hob));
+  if (Hob != NULL) {
+    mOldLog = (MEM_DEBUG_LOG_HDR *)(UINTN)((MEM_DEBUG_LOG_HOB_DATA *)GET_GUID_HOB_DATA (Hob))->MemDebugLogBufAddr;
+  }
 
   Status = gBS->CreateEvent (EVT_TIMER | EVT_NOTIFY_SIGNAL, TPL_CALLBACK, OnEvent, NULL, &Timer);
   if (!EFI_ERROR (Status)) {

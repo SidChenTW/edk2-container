@@ -223,6 +223,24 @@ else
   kill $hang 2>/dev/null; wait $hang 2>/dev/null
   if cmp -s "$ESP/bootlog.old" "$LOG_DIR/bootlog-first.txt"; then ok "上一次開機的 log 保留在 BOOTLOG.OLD"
   else bad "上一次開機的 log 保留在 BOOTLOG.OLD" "開機失敗後要再開一次機才能讀磁碟；若被蓋掉，就看不到失敗那次的 log" "見 $ESP"; fi
+
+  # 剛進入 DXE、還沒有磁碟 driver 時就重新啟動，等同於那時停住後按下 reset。用全新的磁碟，才能確認第一次沒有存到
+  RST_ESP=$LOG_DIR/esp-reset
+  RST_LOG=$LOG_DIR/qemu-reset.log
+  rm -rf "$RST_ESP" "$RST_LOG"
+  keys=$(mktemp -u); mkfifo "$keys"
+  ESP_DIR=$RST_ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" <"$keys" >"$RST_LOG" 2>&1 &
+  qemu=$!
+  exec 3>"$keys"
+  until grep -aq "Loading DxeCore at" "$RST_LOG" 2>/dev/null || ! kill -0 $qemu 2>/dev/null; do sleep 0.02; done
+  printf '\001csystem_reset\n' >&3   # Ctrl-A C 切換到 QEMU 的 monitor
+  timeout "$QEMU_TIMEOUT" sh -c "until grep -aq 'BootLog: recovered the previous boot' '$RST_ESP/bootlog.txt' 2>/dev/null; do sleep 1; done"
+  exec 3>&-
+  kill $qemu 2>/dev/null; wait $qemu 2>/dev/null; rm -f "$keys"
+  old=$(sed -n '/===== BootLog: previous boot/,/===== BootLog: this boot/p' "$RST_ESP/bootlog.txt" 2>/dev/null)
+  if [ ! -e "$RST_ESP/bootlog.old" ] && grep -aq "Loading DxeCore at" <<<"$old" \
+     && ! grep -aq "EntryPoint=0x00000000000" <<<"$(tail -n 2 <<<"$old")"; then ok "找到磁碟之前就停住時，重新啟動後能取回那次的 log"
+  else bad "找到磁碟之前就停住時，重新啟動後能取回那次的 log" "這個階段還不能寫磁碟，log 只在記憶體；最後一行也必須是停住的位置，不能混入下一次開機的訊息" "見 $RST_ESP 與 $RST_LOG"; fi
 fi
 
 echo

@@ -16,6 +16,7 @@
 #include <Library/ArmMmuLib.h>
 #include <Library/ArmVirtMemInfoLib.h>
 #include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/CacheMaintenanceLib.h>
 #include <Library/DebugLib.h>
 #include <Library/HobLib.h>
@@ -32,6 +33,63 @@ BuildMemoryTypeInformationHob (
   VOID
   );
 
+/**
+  準備 DEBUG log 的緩衝區。MemDebugLogLib 從 SEC 起寫在這裡，DXE 的模組由 HOB 得知位址並接著使用。
+
+  重新啟動而沒有斷電時，記憶體內容會保留。所以初始化之前，先把上一次開機的 log 複製到前面同樣大小的區域，
+  由 BootLogLib 存到磁碟；即使上次在找到磁碟之前就停住，也不會遺失。
+**/
+STATIC
+VOID
+InitializeLogBuffer (
+  IN UINT64  RamBase,
+  IN UINT64  RamTop,
+  IN UINT64  UefiMemoryBase,
+  IN UINT64  UefiMemorySize
+  )
+{
+  MEM_DEBUG_LOG_HDR       *Log;
+  MEM_DEBUG_LOG_HOB_DATA  LogHob;
+  MEM_DEBUG_LOG_HOB_DATA  OldLogHob;
+  UINT64                  Size;
+  BOOLEAN                 Recovered;
+
+  Size                         = EFI_PAGES_TO_SIZE (FixedPcdGet32 (PcdMemDebugLogPages));
+  LogHob.MemDebugLogBufAddr    = FixedPcdGet32 (PcdOvmfEarlyMemDebugLogBase);
+  OldLogHob.MemDebugLogBufAddr = LogHob.MemDebugLogBufAddr - Size;
+
+  if ((OldLogHob.MemDebugLogBufAddr <= RamBase) || (LogHob.MemDebugLogBufAddr + Size > RamTop) ||
+      ((OldLogHob.MemDebugLogBufAddr < UefiMemoryBase + UefiMemorySize) && (UefiMemoryBase < LogHob.MemDebugLogBufAddr + Size)))
+  {
+    DEBUG ((DEBUG_ERROR, "Log buffer 0x%lx does not fit in RAM\n", LogHob.MemDebugLogBufAddr));
+    CpuDeadLoop ();
+  }
+
+  // 剛通電時的記憶體內容不固定，所以每個之後會用到的欄位都要檢查
+  Log       = (MEM_DEBUG_LOG_HDR *)(UINTN)LogHob.MemDebugLogBufAddr;
+  Recovered = (Log->Magic1 == MEM_DEBUG_LOG_MAGIC1) && (Log->Magic2 == MEM_DEBUG_LOG_MAGIC2) &&
+              (Log->HeaderSize == sizeof (*Log)) && (Log->DebugLogSize == Size - sizeof (*Log)) &&
+              (Log->DebugLogHeadOffset < Log->DebugLogSize) && (Log->DebugLogTailOffset < Log->DebugLogSize);
+  if (Recovered) {
+    CopyMem ((VOID *)(UINTN)OldLogHob.MemDebugLogBufAddr, Log, Size);
+  }
+
+  MemDebugLogInit (LogHob.MemDebugLogBufAddr, (UINT32)Size);
+
+  // 型別與 EDK2 的 MemDebugLogPei 相同：runtime driver 在作業系統接手後仍可能寫入
+  BuildMemoryAllocationHob (LogHob.MemDebugLogBufAddr, Size, EfiRuntimeServicesData);
+  BuildGuidDataHob (&gMemDebugLogHobGuid, &LogHob, sizeof (LogHob));
+
+  // MemDebugLogLib 只使用第一個 HOB；BootLogLib 從第二個得知有上一次的 log
+  if (Recovered) {
+    BuildMemoryAllocationHob (OldLogHob.MemDebugLogBufAddr, Size, EfiBootServicesData);
+    BuildGuidDataHob (&gMemDebugLogHobGuid, &OldLogHob, sizeof (OldLogHob));
+  }
+
+  // 到目前為止是在 MMU 與快取關閉時寫入的；清掉快取的舊資料，開啟後才讀得到
+  InvalidateDataCacheRange ((VOID *)(UINTN)OldLogHob.MemDebugLogBufAddr, 2 * Size);
+}
+
 EFI_STATUS
 EFIAPI
 MemoryPeim (
@@ -46,9 +104,6 @@ MemoryPeim (
   UINT64                        Top;
   UINT64                        BufferBase;
   UINT64                        BufferTop;
-  UINT64                        LogBase;
-  UINT64                        LogSize;
-  MEM_DEBUG_LOG_HOB_DATA        LogHob;
 
   Hob = GetFirstGuidHob (&gArmVirtSystemMemorySizeGuid);
   ASSERT (Hob != NULL);
@@ -70,24 +125,8 @@ MemoryPeim (
   BuildResourceDescriptorHob (EFI_RESOURCE_MEMORY_RESERVED, MEMORY_ATTRIBUTES, BufferBase, BufferTop - BufferBase);
   BuildResourceDescriptorHob (EFI_RESOURCE_SYSTEM_MEMORY, MEMORY_ATTRIBUTES, BufferTop, Top - BufferTop);
 
-  // MemDebugLogLib 從 SEC 起就把 log 寫在這裡。保留它，並用 HOB 讓 DXE 的模組接著使用同一塊。
-  // 型別與 EDK2 的 MemDebugLogPei 相同：runtime driver 在作業系統接手後仍可能寫入
-  LogBase = FixedPcdGet32 (PcdOvmfEarlyMemDebugLogBase);
-  LogSize = FixedPcdGet32 (PcdOvmfEarlyMemDebugLogSize);
-  if (LogSize != 0) {
-    if ((LogBase <= Base) || (LogBase + LogSize > BufferBase) ||
-        ((LogBase < UefiMemoryBase + UefiMemorySize) && (UefiMemoryBase < LogBase + LogSize)))
-    {
-      DEBUG ((DEBUG_ERROR, "Log buffer 0x%lx-0x%lx does not fit in RAM\n", LogBase, LogBase + LogSize));
-      CpuDeadLoop ();
-    }
-
-    BuildMemoryAllocationHob (LogBase, LogSize, EfiRuntimeServicesData);
-    LogHob.MemDebugLogBufAddr = LogBase;
-    BuildGuidDataHob (&gMemDebugLogHobGuid, &LogHob, sizeof (LogHob));
-
-    // 到目前為止是在 MMU 與快取關閉時寫入的；清掉快取的舊資料，開啟後才讀得到
-    InvalidateDataCacheRange ((VOID *)(UINTN)LogBase, LogSize);
+  if (FixedPcdGet32 (PcdOvmfEarlyMemDebugLogBase) != 0) {
+    InitializeLogBuffer (Base, BufferBase, UefiMemoryBase, UefiMemorySize);
   }
 
   ArmVirtGetMemoryMap (&MemoryTable);
