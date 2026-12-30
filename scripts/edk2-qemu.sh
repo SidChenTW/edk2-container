@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 用 QEMU 啟動編好的韌體並進入 UEFI Shell。用法: edk2-qemu [aarch64-ffa] [DEBUG|RELEASE]
 # 離開 QEMU：Ctrl-A 再按 X
-# QEMU_GUI=1（./run.sh gui）：UEFI Shell 顯示在瀏覽器視窗，DEBUG log 寫到檔案；離開：Ctrl-C
+# QEMU_GUI=1（./run.sh gui）：瀏覽器視窗分成兩半，顯示 UEFI Shell 與 DEBUG log；離開：Ctrl-C
 set -euo pipefail
 TARGET=${1:-aarch64-ffa}
 BUILD_TYPE=${2:-${BUILD_TYPE:-DEBUG}}
@@ -36,12 +36,13 @@ if [ "${QEMU_GUI:-0}" = 1 ]; then
   dir=$(mktemp -d)
   password=$(python3 -c 'import secrets, string; print("".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(8)), end="")')
   printf %s "$password" > "$dir/password"
-  websockify --web /usr/share/novnc --unix-target "$dir/vnc" 6080 >"$dir/websockify.log" 2>&1 &
+  : > "$LOG"   # 避免網頁先顯示上一次開機的 log
+  python3 /usr/local/lib/edk2-gui/edk2-gui.py "$dir/vnc" "$dir/password" "$LOG" >"$dir/gui.log" 2>&1 &
   CONSOLE=(-display none -monitor none -serial "file:$LOG"
     -object "secret,id=vnc,file=$dir/password" -vnc "unix:$dir/vnc,password-secret=vnc"
-    -device virtio-gpu-pci -device qemu-xhci -device usb-kbd)
-  echo "UEFI Shell 視窗：用瀏覽器開啟 http://127.0.0.1:6080/vnc.html#autoconnect=true&resize=scale&password=$password"
-  echo "DEBUG log：主機上的 work/qemu.log，可在另一個終端機執行 tail -f work/qemu.log"
+    -device "virtio-gpu-pci,xres=800,yres=600" -device qemu-xhci -device usb-kbd)
+  echo "用瀏覽器開啟 http://127.0.0.1:6080/#password=$password"
+  echo "左半是 UEFI Shell，右半是 DEBUG log；log 也存在主機上的 work/qemu.log"
   echo "按 Ctrl-C 結束 QEMU"
 else
   CONSOLE=(-nographic)

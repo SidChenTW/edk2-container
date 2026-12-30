@@ -4,7 +4,7 @@
 #   ./run.sh shell              進入互動 shell
 #   ./run.sh make [aarch64-ffa] [DEBUG|RELEASE]
 #   ./run.sh qemu [aarch64-ffa] [DEBUG|RELEASE]   用 QEMU 開機到 UEFI Shell
-#   ./run.sh gui  [aarch64-ffa] [DEBUG|RELEASE]   同上，Shell 顯示在瀏覽器視窗，DEBUG log 另存檔案
+#   ./run.sh gui  [aarch64-ffa] [DEBUG|RELEASE]   同上，在瀏覽器並排顯示 Shell 與 DEBUG log
 #   ./run.sh test               環境驗證測試
 # 容器工具自動偵測，可用 CONTAINER_ENGINE=docker|podman 指定
 set -euo pipefail

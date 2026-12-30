@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (35 checks, including a QEMU boot, the FF-A test and the graphical window) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (36 checks, including a QEMU boot, the FF-A test and the graphical window) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -106,7 +106,8 @@ edk2-container/
 ├── ffa/                   # Test secure partition and UEFI test app
 ├── scripts/
 │   ├── edk2-build.sh      # edk2-build command inside the container
-│   └── edk2-qemu.sh       # edk2-qemu command inside the container
+│   ├── edk2-qemu.sh       # edk2-qemu command inside the container
+│   └── edk2-gui.*         # Web page and server for ./run.sh gui
 ├── tests/
 │   ├── env-test.sh        # Environment validation tests (./run.sh test)
 │   └── vnc-type.py        # Test helper: types a command in the graphical window
@@ -121,15 +122,73 @@ edk2-container/
 
 ## Quick start
 
-On Ubuntu without Docker, [install it](#ubuntu) first.
+On Ubuntu without Docker, [install it](#ubuntu) first. On Windows, run every command in the WSL2 terminal.
+
+1. Download this repo:
+
+   ```bash
+   git clone https://github.com/SidChenTW/edk2-container.git
+   cd edk2-container
+   ```
+
+2. Build the `edk2-dev` image:
+
+   ```bash
+   ./run.sh build
+   ```
+
+3. Build the firmware. The first run downloads EDK2, TF-A and Hafnium (about 2.5 GB) first, so it takes longer:
+
+   ```bash
+   ./run.sh make
+   ```
+
+   The output is `work/ffa/DEBUG/QEMU_FFA.fd`.
+
+4. Boot it in QEMU:
+
+   ```bash
+   ./run.sh gui
+   ```
+
+   Open the URL it prints in a browser. The left half is the UEFI Shell and the right half is the live DEBUG log; see [Graphical window](#graphical-window). To use only the terminal, run `./run.sh qemu` instead.
+
+5. At `Shell>` in the left half, type the name of a test program:
+
+   ```
+   fs0:FfaTest.efi
+   ```
+
+   It passed if the last line is `FFA_TEST_PASS`. For the other test programs, see [FF-A](#ff-a-aarch64).
+
+6. Press `Ctrl-C` in the terminal running `./run.sh gui` to quit.
+
+To run all automated tests at once:
 
 ```bash
-./run.sh build          # Build the edk2-dev image
-./run.sh make           # First run clones EDK2, TF-A and Hafnium and builds BaseTools, then builds the firmware
-./run.sh test           # Boot it in QEMU and test FF-A
+./run.sh test
 ```
 
-Output: `work/ffa/DEBUG/QEMU_FFA.fd`
+The steps above use the `DEBUG` build. For `RELEASE`:
+
+```bash
+./run.sh make aarch64-ffa RELEASE
+./run.sh gui aarch64-ffa RELEASE
+BUILD_TYPE=RELEASE ./run.sh test
+```
+
+### What to re-run after a change
+
+| Change | Commands |
+|---|---|
+| Updated this repo with `git pull` | `./run.sh build`, then `./run.sh make` |
+| Edited `ffa/` or `scripts/edk2-build.sh` | `./run.sh build`, then `./run.sh make` |
+| Edited `Containerfile` or anything else in `scripts/` | `./run.sh build` |
+| Edited the EDK2 source in `work/edk2/` | `./run.sh make` |
+| Put your own `.efi` in `work/esp/` | Quit QEMU and run `./run.sh gui` again |
+| Edited `tests/` or `run.sh` | Nothing to rebuild |
+
+You can keep `work/`: later builds do not download again and only compile what changed. For `RELEASE`, add `aarch64-ffa RELEASE` to `make`.
 
 ## run.sh commands
 
@@ -138,7 +197,7 @@ Output: `work/ffa/DEBUG/QEMU_FFA.fd`
 | `./run.sh build` | Build the `edk2-dev` image. Re-run after changing `Containerfile`, `scripts/` or `ffa/` |
 | `./run.sh make [aarch64-ffa] [DEBUG\|RELEASE]` | Run `edk2-build` in a container, then exit. Default: `aarch64-ffa DEBUG`; the build type can also come from `BUILD_TYPE` |
 | `./run.sh qemu [aarch64-ffa] [DEBUG\|RELEASE]` | Boot the built firmware in QEMU to the UEFI Shell. Default: `aarch64-ffa DEBUG` |
-| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE]` | Same, but with the UEFI Shell in a [browser window](#graphical-window) and the DEBUG log in a file |
+| `./run.sh gui [aarch64-ffa] [DEBUG\|RELEASE]` | Same, but shows the UEFI Shell and the DEBUG log side by side in a [browser window](#graphical-window) |
 | `./run.sh test` | Run the environment validation tests; exits non-zero if anything FAILs |
 | `./run.sh shell` | Open a bash shell in a container; the container is removed on `exit` |
 
@@ -178,7 +237,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 4. Arguments | `edk2-build` rejects a mistyped target before downloading anything, and honors `BUILD_TYPE` | Otherwise a typo costs a full download, and `BUILD_TYPE=RELEASE` silently builds DEBUG |
 | 5. Output | `QEMU_FFA.fd` exists and is non-empty | The deliverables |
 | 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, `FfaStmmTest.efi` to test calls to StandaloneMM, and `FfaVariableTest.efi` to test UEFI variables; boots again to check that the variables were kept; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
-| 7. Graphical window | Over the same connection a browser uses: a wrong password is refused, the screen updates, typed commands run in the UEFI Shell, and the log goes to a file | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
+| 7. Graphical window | Over the same connection a browser uses: both the Shell and the log refuse a wrong password, the screen updates, typed commands run in the UEFI Shell, and the log reaches the page live | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -222,8 +281,14 @@ Press `Ctrl-A` then `X` to quit QEMU. `work/esp/` on the host is `fs0:` in the S
 ./run.sh gui                   # For RELEASE: ./run.sh gui aarch64-ffa RELEASE
 ```
 
-- UEFI Shell: open the URL the command prints in a browser to see the screen and type commands. The DEBUG log does not appear here. The handle on the left edge is noVNC's menu; drag it to the right edge if it covers text.
-- DEBUG log: in `work/qemu.log`, rewritten on every boot. To follow it live, run `tail -f work/qemu.log` in another terminal. The firmware also sends Shell output to the serial port, so the log still contains it.
+Open the URL the command prints in a browser. The page has two halves:
+
+- Left: the UEFI Shell, where you can type commands. The DEBUG log does not appear here. Drag its bottom right corner to change the widths.
+- Right: the DEBUG log, live. It stays put when you scroll up, and follows again once you scroll back to the bottom. The firmware also sends Shell output to the serial port, so the log still contains it.
+
+Also:
+
+- The log is saved in `work/qemu.log` too, rewritten on every boot.
 - Press `Ctrl-C` in the terminal running the command to quit QEMU.
 
 The window uses port 6080 on the host, bound to `127.0.0.1` only, so other computers cannot connect; the password in the URL changes on every boot. UEFI uses a US keyboard layout.

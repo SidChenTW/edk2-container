@@ -133,7 +133,7 @@ else
 fi
 
 echo "== 7. 圖形視窗（./run.sh gui）=="
-# 透過視窗的連線（與瀏覽器相同）輸入指令，確認鍵盤、畫面、密碼都有作用，且 DEBUG log 寫到檔案。
+# 透過網頁的連線（與瀏覽器相同）輸入指令，確認鍵盤、畫面、密碼都有作用，且 DEBUG log 會即時送到網頁。
 GUI_ESP=$LOG_DIR/esp-gui
 GUI_LOG=$LOG_DIR/qemu-gui.log
 GUI_OUT=$LOG_DIR/gui.log
@@ -152,11 +152,26 @@ else
   if [ $rc -eq 2 ]; then ok "視窗拒絕錯誤的密碼"
   else bad "視窗拒絕錯誤的密碼" "瀏覽器開啟的任何網頁都能連到本機的連接埠；沒有密碼的話，惡意網頁就能操作 UEFI Shell" "rc=$rc，見 $GUI_OUT"; fi
 
+  # 讀取網頁右半的 log。用法: read_log <密碼> <秒數>；內容印到 stdout，連線會保持開啟直到逾時
+  read_log() {
+    timeout "$2" python3 -c 'import sys, urllib.request as u
+r = u.urlopen(u.Request("http://127.0.0.1:6080/log", headers={"Authorization": "Bearer " + sys.argv[1]}))
+while data := r.read1(): sys.stdout.buffer.write(data); sys.stdout.flush()' "$1"
+  }
+  out=$(read_log "wrong-pw" 10 2>&1; read_log "" 10 2>&1)
+  if [ "$(grep -c "HTTP Error 403" <<<"$out")" -eq 2 ]; then ok "DEBUG log 拒絕錯誤或空白的密碼"
+  else bad "DEBUG log 拒絕錯誤或空白的密碼" "log 含有記憶體位址等資訊，應與 Shell 畫面有相同的保護" "$(tail -1 <<<"$out")"; fi
+  # 在輸入指令之前就開始讀，之後才會證明新增的內容有即時送出
+  GUI_STREAM=$LOG_DIR/gui-stream.log
+  read_log "$password" 60 >"$GUI_STREAM" 2>>"$GUI_OUT" &
+  stream=$!
+
   python3 /tests/vnc-type.py "$password" "fs0:FfaTest.efi" >>"$GUI_OUT" 2>&1; rc=$?
   if [ $rc -eq 0 ]; then ok "視窗顯示 UEFI Shell，輸入後畫面有更新"
   else bad "視窗顯示 UEFI Shell，輸入後畫面有更新" "韌體需要顯示裝置的 driver 才有畫面；否則視窗是全黑的，或停在開機畫面" "rc=$rc，見 $GUI_OUT"; fi
-  if timeout 30 sh -c "until grep -aq $MARKER '$GUI_LOG'; do sleep 1; done"; then ok "在視窗輸入的指令會由 UEFI Shell 執行，log 寫到檔案"
-  else bad "在視窗輸入的指令會由 UEFI Shell 執行，log 寫到檔案" "視窗要能操作才有用，而 log 要能另外查看，才能與 Shell 畫面分開" "沒看到 $MARKER，見 $GUI_LOG"; fi
+  if timeout 30 sh -c "until grep -aq $MARKER '$GUI_STREAM'; do sleep 1; done"; then ok "在視窗輸入的指令會由 UEFI Shell 執行，log 即時送到網頁"
+  else bad "在視窗輸入的指令會由 UEFI Shell 執行，log 即時送到網頁" "視窗要能操作才有用，而 log 要能在旁邊即時查看，才能與 Shell 畫面分開" "沒看到 $MARKER，見 $GUI_STREAM"; fi
+  kill $stream 2>/dev/null
   kill $gui 2>/dev/null; wait $gui 2>/dev/null
 fi
 
