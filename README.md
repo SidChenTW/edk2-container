@@ -306,9 +306,10 @@ Set breakpoints in C source, step, and inspect variables and call stacks. This w
 
 Set up once:
 
-1. Open this repo's folder in VS Code. On Windows, first install the [WSL extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl) and use it to open the folder inside WSL2.
-2. When asked at the bottom right, install the recommended extension ([C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools)).
-3. Press `Ctrl+Shift+B` (`Cmd+Shift+B` on a Mac) to build `NOOPT`. It turns off EDK2's optimization, so that stepping and variables are accurate.
+1. Install [VS Code](https://code.visualstudio.com/docs/setup/linux). On Ubuntu, download the `.deb` file (the Arm64 one on an arm64 host) and run `sudo apt install ./<file>.deb`.
+2. Open this repo's folder in VS Code (on Ubuntu, you can run `code .` in the repo). On Windows, first install the [WSL extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl) and use it to open the folder inside WSL2.
+3. When asked at the bottom right, install the recommended extension ([C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools)).
+4. Press `Ctrl+Shift+B` (`Cmd+Shift+B` on a Mac) to build `NOOPT`. It turns off EDK2's optimization, so that stepping and variables are accurate.
 
 Debug:
 

@@ -306,9 +306,10 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 
 準備（只需一次）：
 
-1. 用 VS Code 開啟本 repo 的資料夾。Windows 要先安裝 [WSL 擴充套件](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl)，再用它開啟 WSL2 內的資料夾。
-2. 右下角詢問是否安裝建議的擴充套件時，選擇安裝（[C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools)）。
-3. 按 `Ctrl+Shift+B`（Mac 是 `Cmd+Shift+B`）編譯 `NOOPT` 版。它關閉 EDK2 的最佳化，單步與變數才會準確。
+1. 安裝 [VS Code](https://code.visualstudio.com/docs/setup/linux)。在 Ubuntu 上下載 `.deb` 檔（arm64 主機選 Arm64 版），再執行 `sudo apt install ./<檔名>.deb`。
+2. 用 VS Code 開啟本 repo 的資料夾（Ubuntu 上可在 repo 內執行 `code .`）。Windows 要先安裝 [WSL 擴充套件](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-wsl)，再用它開啟 WSL2 內的資料夾。
+3. 右下角詢問是否安裝建議的擴充套件時，選擇安裝（[C/C++](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools)）。
+4. 按 `Ctrl+Shift+B`（Mac 是 `Cmd+Shift+B`）編譯 `NOOPT` 版。它關閉 EDK2 的最佳化，單步與變數才會準確。
 
 除錯：
 
