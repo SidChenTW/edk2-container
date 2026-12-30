@@ -1,0 +1,6 @@
+{
+  // 原始碼與編譯產物有數十萬個檔案，不監看變動，否則會佔用大量資源
+  "files.watcherExclude": { "**/work/**": true },
+  // 標頭檔的路徑只有 EDK2 的編譯工具知道，擴充套件會誤報找不到
+  "C_Cpp.errorSquiggles": "disabled"
+}

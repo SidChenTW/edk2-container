@@ -186,6 +186,12 @@ else
   # GDB 離開後 QEMU 要繼續執行，StandaloneMM 測試才會完成
   if timeout 30 sh -c "until grep -aq FFA_STMM_PASS '$GDB_QEMU_LOG'; do sleep 1; done"; then ok "離開 GDB 後，韌體繼續正常執行"
   else bad "離開 GDB 後，韌體繼續正常執行" "除錯不應改變韌體的行為；若中斷點沒有清除，之後就會停住" "見 $GDB_QEMU_LOG"; fi
+  # 與 VS Code 相同的方式：整行指令是一個參數，執行中先試 kill，失敗後改用 -exec-interrupt
+  MI_LOG=$LOG_DIR/gdb-mi.log
+  (echo -exec-continue; sleep 2; edk2-gdb "kill -5 1" || echo -exec-interrupt; sleep 2; echo -gdb-exit) \
+    | timeout 60 edk2-gdb "gdb --interpreter=mi" >"$MI_LOG" 2>&1 3>&-
+  if grep -q '^\*running' "$MI_LOG" && grep -q '^\*stopped,reason="signal-received",signal-name="SIGINT"' "$MI_LOG"; then ok "VS Code 能連線，並在韌體執行中暫停"
+  else bad "VS Code 能連線，並在韌體執行中暫停" "不能暫停時，執行中點選行號新增的中斷點不會生效，暫停按鈕也沒有反應" "見 $MI_LOG"; fi
   exec 3>&-
   kill $qemu 2>/dev/null; wait $qemu 2>/dev/null; rm -f "$keys"
 fi

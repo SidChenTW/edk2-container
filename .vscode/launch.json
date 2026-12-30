@@ -1,0 +1,30 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "除錯韌體",
+      "type": "cppdbg",
+      "request": "launch",
+      "preLaunchTask": "開機",
+      // GDB 在容器內執行，由 run.sh 選擇 docker 或 podman，不開網路連接埠
+      "pipeTransport": {
+        "pipeCwd": "${workspaceFolder}",
+        "pipeProgram": "${workspaceFolder}/run.sh",
+        "pipeArgs": ["debug"],
+        "debuggerPath": "gdb"
+      },
+      "MIMode": "gdb",
+      "targetArchitecture": "arm64",
+      // 必填，而且要是容器內的執行檔，但不會執行它；連線與載入符號由 edk2-gdb.py 完成
+      "program": "/bin/true",
+      "cwd": "/work",
+      "customLaunchSetupCommands": [],
+      "launchCompleteCommand": "exec-continue",
+      // 容器內的路徑: 主機上的路徑
+      "sourceFileMap": {
+        "/work": "${workspaceFolder}/work",
+        "/usr/local/share/ffa": "${workspaceFolder}/ffa"
+      }
+    }
+  ]
+}
