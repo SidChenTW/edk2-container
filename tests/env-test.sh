@@ -196,6 +196,53 @@ else
   kill $qemu 2>/dev/null; wait $qemu 2>/dev/null; rm -f "$keys"
 fi
 
+echo "== 9. 攻擊防護（PAuth、BTI、XN）=="
+# 在執行中的韌體模擬攻擊，確認 CPU 真的擋下（做法見 gdb-protections.py）。所有 build 類型都測，因為編譯選項各不相同。
+PROT_ESP=$LOG_DIR/esp-protections
+PROT_LOG=$LOG_DIR/protections.log
+PROT_QEMU_LOG=$LOG_DIR/qemu-protections.log
+if [ "${SKIP_QEMU:-0}" = 1 ]; then skip "攻擊防護" "SKIP_QEMU=1"
+elif [ ! -s "$FD" ] || [ ! -s "$SHELL_EFI" ]; then skip "攻擊防護" "韌體不存在，見第 5 節"
+else
+  rm -rf "$PROT_ESP" "$PROT_LOG" "$PROT_QEMU_LOG"; mkdir -p "$PROT_ESP"
+  printf '%s\r\n' fs0:FfaTest.efi 'load fs0:ArmPsciMpServicesDxe.efi' fs0:FfaMultiCore.efi \
+    'load fs0:ArmMmCommunication.efi' fs0:FfaStmmTest.efi 'reset -s' > "$PROT_ESP/startup.nsh"
+  # edk2-qemu 只在 NOOPT 版開放 GDB；這裡只為測試替其他版本加上，並用 -S 讓 GDB 從第一個指令開始控制
+  shim=$(mktemp -d)
+  cat > "$shim/qemu-system-aarch64" <<EOF
+#!/bin/sh
+case "\$*" in *" -gdb "*) ;; *) set -- "\$@" -gdb unix:/tmp/edk2-gdb/socket,server=on,wait=off ;; esac
+exec $(command -v qemu-system-aarch64) "\$@" -S
+EOF
+  chmod +x "$shim/qemu-system-aarch64"
+  rm -rf /tmp/edk2-gdb; mkdir -m 700 /tmp/edk2-gdb
+  PATH=$shim:$PATH ESP_DIR=$PROT_ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" </dev/null >"$PROT_QEMU_LOG" 2>&1 &
+  qemu=$!
+  until [ -S /tmp/edk2-gdb/socket ] || ! kill -0 $qemu 2>/dev/null; do sleep 1; done
+  EDK2_DIR=$EDK2_DIR TOOLCHAIN=$TOOLCHAIN BUILD_TYPE=$BUILD_TYPE LC_ALL=C.UTF-8 timeout "$QEMU_TIMEOUT" \
+    gdb-multiarch -q -batch -x /tests/gdb-protections.py >"$PROT_LOG" 2>&1
+  kill $qemu 2>/dev/null; wait $qemu 2>/dev/null; rm -rf "$shim"
+
+  # 必須開啟的保護。用法: protection <元件> <保護> <應有的筆數> <為什麼重要>
+  # 筆數不足也算失敗：TF-A 與 Hafnium 要在 4 個核心都有，StandaloneMM 要包含 MM Core 與 MM driver
+  protection() {
+    local lines on
+    lines=$(grep -aE "^PROTECTION $1(/CPU[0-9]|-driver)? $2 " "$PROT_LOG")
+    on=$(grep -c " $2 ON " <<<"$lines")
+    if [ "$on" -eq "$3" ]; then ok "$1 擋下 $2 要防的攻擊（$on/$3）"
+    else bad "$1 擋下 $2 要防的攻擊（$on/$3）" "$4" "$(grep -m1 " OFF " <<<"$lines" || grep -m1 Error "$PROT_LOG")，見 $PROT_LOG"; fi
+  }
+  for c in TF-A:4 Hafnium:4 StandaloneMM:2; do
+    protection "${c%:*}" PAuth "${c#*:}" "返回位址有簽章，stack 上的返回位址被竄改時才不會跳到攻擊者指定的位置"
+    protection "${c%:*}" BTI "${c#*:}" "間接跳躍只能到合法的進入點，函式指標被竄改時才不能跳進函式中間"
+    protection "${c%:*}" XN "${c#*:}" "stack 上的資料不可執行，否則攻擊者送進來的資料可以直接當成程式碼"
+  done
+  protection UEFI XN 1 "stack 上的資料不可執行，否則攻擊者送進來的資料可以直接當成程式碼"
+  # 沒有列在上面的項目不影響結果，但要看得到
+  sed -n 's/^PROTECTION \([^ ]*\) \([^ ]*\) OFF .*/\1 \2/p' "$PROT_LOG" | grep -vE '^(TF-A|Hafnium|StandaloneMM)' \
+    | while read -r c p; do echo "      注意：$c 沒有啟用 $p（已知限制，見 README）"; done
+fi
+
 echo
 echo "結果：PASS $PASS / FAIL $FAIL / SKIP $SKIP（log：$LOG_DIR）"
 [ $FAIL -eq 0 ]
