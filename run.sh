@@ -20,7 +20,7 @@ detect_engine() {
   for e in docker podman; do
     if command -v "$e" >/dev/null 2>&1; then echo "$e"; return; fi
   done
-  echo "錯誤：找不到容器工具。Mac 與 Linux 請安裝 Docker 或 Podman；Windows 請在 WSL2 內使用 Docker Desktop" >&2
+  echo "錯誤：找不到容器工具。Mac 請安裝 Podman；Linux 請安裝 Docker 或 Podman；Windows 請在 WSL2 內安裝 Docker 或 Podman" >&2
   return 1
 }
 ENGINE=${CONTAINER_ENGINE:-$(detect_engine)}
