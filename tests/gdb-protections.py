@@ -27,6 +27,7 @@ CPUS = 4                    # 與 edk2-qemu 的 -smp 相同
 RET = 0xD65F03C0
 AUTIASP = 0xD50323BF
 RETAA = 0xD65F0BFF
+BR_X16 = 0xD61F0200
 SVC = 0xD4000001
 ERET = 0xD69F03E0
 
@@ -103,10 +104,11 @@ def return_from_exception(saved):
     set_regs({"sp": saved["sp"]})
 
 
-def attack(component, code):
-    """在目前停下的狀態逐一嘗試三種攻擊。code 是元件自己的程式碼"""
+def attack(component, code, data=None):
+    """在目前停下的狀態逐一嘗試三種攻擊。code 是元件自己的程式碼，data 是要嘗試執行的資料，預設是 stack"""
     pc = reg("pc")
-    stack = (reg("sp") & ~3) - 16   # stack 是空的時候，sp 指向 stack 之外
+    if data is None:
+        data = (reg("sp") & ~3) - 16   # stack 是空的時候，sp 指向 stack 之外
 
     def nearest(match):
         return min((a for a, w in code.items() if match(w)), key=lambda a: abs(a - pc), default=None)
@@ -114,14 +116,19 @@ def attack(component, code):
     ret = nearest(lambda w: w == RET)
     authenticate = nearest(lambda w: w in (AUTIASP, RETAA))
     branch = nearest(lambda w: w & 0xFFDFFC1F == 0xD61F0000)   # br xN、blr xN
+    original = None
+    if not branch:   # 測試用 Secure Partition 沒有間接跳躍，所以在 ret 前面暫時放一個；頁表的設定仍是它自己的
+        branch = ret - 4
+        original, code[branch] = code[branch], BR_X16
+        run(f"set *(unsigned int *) {branch:#x} = {BR_X16:#x}")
     attempts = {
         # 名稱: (每次嘗試改寫的暫存器, 單步次數, 應該發生的例外, 發生例外的位址)
         # 簽章可能只有 7 個位元，沒有簽章的位址有 1/128 的機會剛好通過。所以再試只差一個簽章位元的位址，兩者不可能都通過
         "PAuth": authenticate and ([{"x30": ret, "pc": authenticate}, {"x30": ret ^ 1 << 53, "pc": authenticate}], 1,
                                    lambda esr: esr >> 26 == EC_PAUTH, authenticate),
-        "BTI": branch and ([{f"x{code[branch] >> 5 & 0x1F}": ret, "pc": branch}], 2, lambda esr: esr >> 26 == EC_BTI, ret),
-        "XN": ([{"pc": stack}], 1,
-               lambda esr: esr >> 26 in EC_INSTRUCTION_ABORT and esr >> 2 & 0xF == PERMISSION_FAULT, stack),
+        "BTI": ([{f"x{code[branch] >> 5 & 0x1F}": ret, "pc": branch}], 2, lambda esr: esr >> 26 == EC_BTI, ret),
+        "XN": ([{"pc": data}], 1,
+               lambda esr: esr >> 26 in EC_INSTRUCTION_ABORT and esr >> 2 & 0xF == PERMISSION_FAULT, data),
     }
     for name, attempt in attempts.items():
         if not attempt:
@@ -145,6 +152,8 @@ def attack(component, code):
             wrong = [f"{r}={reg(r):#x}（原本 {saved[r]:#x}）" for r in REGISTERS if reg(r) != saved[r]]
             assert not wrong, f"暫存器沒有還原：{wrong}"
         print(f"PROTECTION {component} {name} {'ON' if caught else 'OFF'} {detail}")
+    if original:
+        run(f"set *(unsigned int *) {branch:#x} = {original:#x}")
 
 
 for setting in ("architecture aarch64", "pagination off", "confirm off"):
@@ -153,13 +162,11 @@ run("target remote /tmp/edk2-gdb/socket")
 run("set scheduler-locking step")   # 單步時不讓其他核心執行；要在連線後設定
 tfa = symbols(TFA_ELF)
 hafnium = symbols(HAFNIUM_ELF)
-sp = symbols(f"{FFA_DIR}/ffa-test-sp.elf")
+sp, sp2 = (symbols(f"{FFA_DIR}/{name}.elf") for name in ("ffa-test-sp", "ffa-test-sp2"))
 tfa_text = tfa["__TEXT_START__"], tfa["__TEXT_END__"] - tfa["__TEXT_START__"]
 hafnium_text = hafnium["text_begin"], hafnium["text_end"] - hafnium["text_begin"]
 
-# 測試用 Secure Partition 與 UEFI。UEFI 的 SMC 進入 TF-A 時，ELR_EL3 就是它的返回位址
-run_to(sp["message"])
-attack("ffa-test-sp", read_code(sp["_start"], 0x1000))
+# UEFI 的 SMC 進入 TF-A 時，ELR_EL3 就是它的返回位址
 run_to(tfa["std_svc_smc_handler"])
 while not reg("SCR_EL3") & 1:   # NS：略過來自安全世界的呼叫
     run_to(tfa["std_svc_smc_handler"])
@@ -172,6 +179,11 @@ for cpu in range(1, CPUS + 1):
     attack(f"TF-A/CPU{cpu - 1}", read_code(*tfa_text))
     run_to(hafnium["smc_handler_from_nwd"], cpu=cpu)
     attack(f"Hafnium/CPU{cpu - 1}", read_code(*hafnium_text))
+    run_to(sp["message"], cpu=cpu)
+    attack(f"ffa-test-sp/CPU{cpu - 1}", read_code(sp["_start"], 0x2000), sp["test_data"])   # 只有開機核心有 stack
+    if cpu == 1:   # ffa-test-sp2 只有一個執行環境
+        run_to(sp2["message"])
+        attack("ffa-test-sp2", read_code(sp2["_start"], 0x2000), sp2["test_data"])
 
 # StandaloneMM 平時停在 svc 等待請求，收到時從下一個指令繼續
 text = pe_text(f"{STMM_EFI}/StandaloneMmCore.efi")

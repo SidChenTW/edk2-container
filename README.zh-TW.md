@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 48 項，含 QEMU 開機、FF-A、圖形視窗、除錯與攻擊防護測試；`DEBUG` 與 `RELEASE` 不含除錯，為 45 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 51 項，含 QEMU 開機、FF-A、圖形視窗、除錯與攻擊防護測試；`DEBUG` 與 `RELEASE` 不含除錯，為 48 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -488,10 +488,10 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 | TF-A BL31（EL3，4 個核心） | 必須擋下 | 必須擋下 | 必須擋下 |
 | Hafnium（S-EL2，4 個核心） | 必須擋下 | 必須擋下 | 必須擋下 |
 | StandaloneMM（S-EL0，MM Core 與 MM driver） | 必須擋下 | 必須擋下 | 必須擋下 |
+| 測試用 Secure Partition（S-EL1，兩個；`ffa-test-sp` 含 4 個核心） | 必須擋下 | 必須擋下 | 必須擋下（改為執行一般資料，因為只有開機核心有 stack） |
 | UEFI | 沒有啟用 | 沒有啟用 | 必須擋下 |
-| 測試用 Secure Partition | 沒有啟用 | 沒有啟用 | 沒有啟用 |
 
-沒有啟用的項目不影響測試結果，但每次測試都會印出來。UEFI 沒有 PAuth 與 BTI，是因為這版 EDK2 不會設定金鑰與頁表。測試不包含 TF-A 的 BL1、BL2，也不檢查金鑰的強度；TF-A 與 Hafnium 在 QEMU 平台的金鑰都不是真正的亂數，不可用於產品。
+沒有啟用的項目不影響測試結果，但每次測試都會印出來。UEFI 沒有 PAuth 與 BTI，是因為這版 EDK2 不會設定金鑰與頁表。測試不包含 TF-A 的 BL1、BL2，也不檢查金鑰的強度；TF-A、Hafnium 與測試用 Secure Partition 在 QEMU 平台的金鑰都不是真正的亂數，不可用於產品。
 
 ### FF-A 的限制
 
