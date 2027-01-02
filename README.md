@@ -18,7 +18,7 @@ CI runs `./run.sh test` (48 checks for `NOOPT`, including a QEMU boot, the FF-A 
 | Linux arm64 | `DEBUG`, `RELEASE`, `NOOPT` | `DEBUG`, `RELEASE`, `NOOPT` |
 | Windows x86_64 (Docker/Podman inside WSL2 Ubuntu 26.04) | `DEBUG`, `RELEASE`, `NOOPT` | `DEBUG`, `RELEASE`, `NOOPT` |
 
-Not verified yet: Docker/Podman on macOS, and Docker Desktop on Windows.
+Not verified yet: macOS.
 
 > Note: `Containerfile` pins the base image by digest, and Dependabot proposes updates monthly in pull requests that CI checks. Packages installed with `apt-get` are not pinned, so a rebuilt image can still contain newer package versions.
 
@@ -26,9 +26,9 @@ Not verified yet: Docker/Podman on macOS, and Docker Desktop on Windows.
 
 | Host | Container tool |
 |---|---|
-| macOS | Docker or Podman |
+| macOS | [Podman](https://podman.io/docs/installation#macos) (not verified yet) |
 | Linux | Docker or Podman |
-| Windows | Docker Desktop with WSL2; run everything inside the WSL2 distribution |
+| Windows | Docker or Podman, installed inside WSL2; run everything inside the WSL2 distribution |
 
 `run.sh` picks the first tool it finds: `docker`, then `podman`. Override it with `CONTAINER_ENGINE`:
 
@@ -89,9 +89,9 @@ Install Docker Engine on Ubuntu 22.04, 24.04, 26.04 or 26.10, following [Docker'
 
 ### Windows
 
-1. Install WSL2 with a Linux distribution such as Ubuntu, and Docker Desktop.
-2. In Docker Desktop, turn on Settings > Resources > WSL integration for that distribution.
-3. Open the WSL2 terminal and clone this repo in the Linux file system (such as `~/edk2-container`), not under `/mnt/c`, where builds are much slower.
+1. Install [WSL2](https://learn.microsoft.com/windows/wsl/install) with Ubuntu.
+2. In the WSL2 terminal, install Docker Engine by following the [Ubuntu](#ubuntu) steps, or install Podman with `sudo apt install podman`. Where those steps say to log out, run `wsl --shutdown` in PowerShell (it stops every WSL2 distribution) and open the WSL2 terminal again.
+3. In the WSL2 terminal, clone this repo in the Linux file system (such as `~/edk2-container`), not under `/mnt/c`, where builds are much slower.
 4. Continue with the quick start below.
 
 The default 8 GB may be more than WSL2 has; lower it with `MEM=6g` if needed.

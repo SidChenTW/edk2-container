@@ -18,7 +18,7 @@
 | Linux arm64 | `DEBUG`、`RELEASE`、`NOOPT` | `DEBUG`、`RELEASE`、`NOOPT` |
 | Windows x86_64（WSL2 Ubuntu 26.04 內的 Docker／Podman） | `DEBUG`、`RELEASE`、`NOOPT` | `DEBUG`、`RELEASE`、`NOOPT` |
 
-尚未驗證：macOS 上的 Docker／Podman、Windows 上的 Docker Desktop。
+尚未驗證：macOS。
 
 > 備註：`Containerfile` 以 digest 固定基礎映像，Dependabot 每月會開 PR 提議更新，並由 CI 驗證。用 `apt-get` 安裝的套件沒有固定版本，重建映像時仍可能取得較新的版本。
 
@@ -26,9 +26,9 @@
 
 | 主機 | 容器工具 |
 |---|---|
-| macOS | Docker 或 Podman |
+| macOS | [Podman](https://podman.io/docs/installation#macos)（尚未驗證） |
 | Linux | Docker 或 Podman |
-| Windows | Docker Desktop 搭配 WSL2；所有指令都在 WSL2 的 Linux 內執行 |
+| Windows | 安裝在 WSL2 內的 Docker 或 Podman；所有指令都在 WSL2 的 Linux 內執行 |
 
 `run.sh` 會依序使用第一個找到的工具：`docker`、`podman`。可用 `CONTAINER_ENGINE` 指定：
 
@@ -89,9 +89,9 @@ CONTAINER_ENGINE=podman ./run.sh build
 
 ### Windows
 
-1. 安裝 WSL2 與一個 Linux 發行版（例如 Ubuntu），以及 Docker Desktop。
-2. 在 Docker Desktop 的 Settings > Resources > WSL integration 開啟該發行版。
-3. 開啟 WSL2 終端機，把本 repo clone 到 Linux 檔案系統（例如 `~/edk2-container`），不要放在 `/mnt/c` 底下，否則編譯會慢很多。
+1. 安裝 [WSL2](https://learn.microsoft.com/windows/wsl/install) 與 Ubuntu。
+2. 在 WSL2 終端機依照 [Ubuntu](#ubuntu) 的步驟安裝 Docker Engine，或用 `sudo apt install podman` 安裝 Podman。步驟中需要登出時，改在 PowerShell 執行 `wsl --shutdown`（會停止所有 WSL2 發行版），再重新開啟 WSL2 終端機。
+3. 在 WSL2 終端機把本 repo clone 到 Linux 檔案系統（例如 `~/edk2-container`），不要放在 `/mnt/c` 底下，否則編譯會慢很多。
 4. 接著照下方「快速開始」操作。
 
 預設的 8 GB 可能超過 WSL2 可用的記憶體，必要時用 `MEM=6g` 調低。
