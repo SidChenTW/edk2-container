@@ -1,0 +1,24 @@
+## @file
+#  驗證 BootLogLib：韌體卡住時，之前的 log 已經在磁碟上。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = BootLogTest
+  FILE_GUID                      = e1f2a6c3-74bd-4c58-b0d9-3a92c67e15f8
+  MODULE_TYPE                    = UEFI_APPLICATION
+  VERSION_STRING                 = 1.0
+  ENTRY_POINT                    = BootLogTestEntry
+
+[Sources]
+  BootLogTest.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  UefiApplicationEntryPoint

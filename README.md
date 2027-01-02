@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (48 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window, the debugger and attack protections; 45 for `DEBUG` and `RELEASE`, which leave out the debugger) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (51 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window, the debugger, attack protections and the boot log; 48 for `DEBUG`, which leaves out the debugger; 45 for `RELEASE`, which also leaves out the boot log) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -245,6 +245,7 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 7. Graphical window | Over the same connection a browser uses: both the Shell and the log refuse a wrong password, the screen updates, typed commands run in the UEFI Shell, and the log reaches the page live | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
 | 8. Source-level debugging | `NOOPT` only: GDB stops the same request in the UEFI, TF-A, Hafnium and secure partition sources in turn, then in the StandaloneMM driver, and compares the data each layer sees; the firmware keeps running after GDB leaves; also attaches and pauses the way VS Code does | Each layer gets its load address from a different place; a wrong one makes breakpoints miss or stop in unrelated code |
 | 9. Attack protections | Simulates attacks on the running firmware and checks that the CPU blocks them (see [Required protections](#required-protections)) | A compiler option does not prove that a protection works at run time, and nothing else breaks when one is missing |
+| 10. Boot log on disk | `DEBUG` and `NOOPT` only: compares the log on disk with the serial port; runs `BootLogTest.efi`, which hangs forever, and checks that the messages before the hang are on disk and that the previous boot's log is kept | A log is needed most when the firmware hangs; saving it only on a clean shutdown would not help |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -299,6 +300,27 @@ Also:
 - Press `Ctrl-C` in the terminal running the command to quit QEMU.
 
 The window uses port 6080 on the host, bound to `127.0.0.1` only, so other computers cannot connect; the password in the URL changes on every boot. UEFI uses a US keyboard layout.
+
+### Boot log on disk
+
+`DEBUG` and `NOOPT` builds save the DEBUG log of the UEFI boot to the boot disk automatically, so it can be read without a serial port:
+
+| File in UEFI | File on the host | Content |
+|---|---|---|
+| `fs0:\BOOTLOG.TXT` | `work/esp/bootlog.txt` | This boot |
+| `fs0:\BOOTLOG.OLD` | `work/esp/bootlog.old` | The previous boot. After a failed boot, boot again and its log is here |
+
+The disk only becomes available late in the boot, so the log goes to memory first (EDK2's own `MemDebugLogLib`, 2 MB), and `ffa/FfaTestPkg/BootLogLib/` saves what is new to disk every second. When the firmware hangs, at most about the last second is missing; the log is saved once more before the operating system takes over and before a reset. Only a disk with an `\EFI` directory is written to.
+
+Limitations:
+
+- Only UEFI `DEBUG` messages. TF-A, Hafnium, the secure partitions and StandaloneMM print directly to the serial port, where UEFI cannot read them; `work/qemu.log` from `./run.sh gui` has everything. The very first UEFI line, printed before the buffer is ready, and the firmware version, written straight to the serial port, are not included either.
+- If the firmware hangs before it finds the disk, there is no log of that boot on disk. If it stops with interrupts off or at a high TPL, messages from the last second may be missing.
+- At most about 16 MB is saved per boot, so that the disk cannot fill up.
+- The log contains memory addresses and is not encrypted. `RELEASE` builds have no DEBUG messages and do not include this feature.
+- Saving allocates memory, so a boot loader's first `ExitBootServices` call can fail; it has to get the memory map again and retry, as the UEFI specification requires.
+
+To use it on your own platform, attach `BootLogLib.inf` to the firmware's `BdsDxe.inf` and set `MemDebugLogLib`, as in `ffa/FfaTestPkg/FfaTestPkg.dsc`. `StmmMemoryInitLib` reserves the memory buffer here; another platform has to do that its own way.
 
 ### Source-level debugging
 
@@ -500,7 +522,7 @@ The items that are not enabled do not affect the result, but every test run prin
 - Normal world interrupts wait while the test secure partition handles a message (`ns-interrupts-action` in its manifest). If your own secure partition runs for longer and should allow interrupts, the caller must handle `FFA_INTERRUPT` and resume it with `FFA_RUN`.
 - The tests cover version discovery, partition discovery, direct messages (both kinds) and memory sharing (`FFA_MEM_SHARE`); `FFA_MEM_LEND` and notifications are not tested.
 - The test secure partition handles shared memory only on the boot core, and only in the first 1 GB of QEMU's RAM (`./run.sh qemu` uses 1 GB).
-- Your own DXE drivers are loaded from the Shell, not built into the firmware. Running one automatically during boot needs an FDF of your own, which is not included here.
+- Your own DXE drivers are loaded from the Shell, not built into the firmware. Running one automatically during boot needs an FDF of your own, which is not included here; or write it as a library attached to a driver in the firmware, like `BootLogLib`.
 
 ## edk2-build environment variables
 

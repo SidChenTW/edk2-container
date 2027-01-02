@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 48 項，含 QEMU 開機、FF-A、圖形視窗、除錯與攻擊防護測試；`DEBUG` 與 `RELEASE` 不含除錯，為 45 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 51 項，含 QEMU 開機、FF-A、圖形視窗、除錯、攻擊防護與開機 log 測試；`DEBUG` 不含除錯，為 48 項；`RELEASE` 也不含開機 log，為 45 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -245,6 +245,7 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 7. 圖形視窗 | 用與瀏覽器相同的連線，確認 Shell 與 log 都會拒絕錯誤的密碼、畫面會更新、輸入的指令會由 UEFI Shell 執行，且 log 即時送到網頁 | 少了顯示或鍵盤的 driver，視窗仍會開啟，但沒有畫面或不能輸入 |
 | 8. 原始碼層級除錯 | 只在 `NOOPT` 執行：用 GDB 讓同一個請求依序停在 UEFI、TF-A、Hafnium 與 Secure Partition 的原始碼，再停在 StandaloneMM 的 MM driver，並比對各層看到的資料；離開 GDB 後韌體繼續執行；並用與 VS Code 相同的方式連線與暫停 | 各層的載入位址來源不同；算錯時中斷點不會停，或停在不相干的程式碼 |
 | 9. 攻擊防護 | 在執行中的韌體模擬攻擊，確認 CPU 會擋下（見[必須開啟的保護](#必須開啟的保護)） | 編譯選項有開不代表執行時有作用，而且少了保護，其他功能仍然正常，不會發現 |
+| 10. 開機 log 存到磁碟 | 在 `DEBUG` 與 `NOOPT` 執行：比對磁碟上的 log 與序列埠；執行會永遠停住的 `BootLogTest.efi`，確認停住前的訊息已在磁碟上，且上一次開機的 log 有保留 | 最需要 log 的時候是韌體當掉時，只在正常關機時存檔沒有幫助 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -299,6 +300,27 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 - 在執行指令的終端機按 `Ctrl-C` 結束 QEMU。
 
 視窗使用主機的連接埠 6080，只綁定 `127.0.0.1`，其他電腦連不到；網址內的密碼每次開機都不同。UEFI 使用美式鍵盤配置，請先切換到英文輸入法。
+
+### 開機 log 存到磁碟
+
+`DEBUG` 與 `NOOPT` 版會自動把 UEFI 開機過程的 DEBUG log 存到開機磁碟，沒有接序列埠時也能查看：
+
+| UEFI 內的檔案 | 主機上的檔案 | 內容 |
+|---|---|---|
+| `fs0:\BOOTLOG.TXT` | `work/esp/bootlog.txt` | 這次開機 |
+| `fs0:\BOOTLOG.OLD` | `work/esp/bootlog.old` | 上一次開機。開機失敗後再開一次機，失敗那次的 log 在這裡 |
+
+磁碟在開機後段才能使用，所以 log 先放在記憶體（EDK2 內建的 `MemDebugLogLib`，2 MB），再由 `ffa/FfaTestPkg/BootLogLib/` 每秒把新增的部分存到磁碟。韌體卡住時，磁碟上最多只少最後約一秒；作業系統接手與重開機之前會再存一次。只會寫入有 `\EFI` 目錄的磁碟。
+
+限制：
+
+- 只有 UEFI 的 `DEBUG` 訊息。TF-A、Hafnium、Secure Partition 與 StandaloneMM 直接輸出到序列埠，UEFI 讀不到；需要時請看 `./run.sh gui` 的 `work/qemu.log`，它包含全部。UEFI 最開頭在緩衝區準備好之前的一行，以及直接寫到序列埠的韌體版本，也不包含在內。
+- 找到磁碟之前就卡住時，磁碟上不會有這次的 log。韌體停在中斷關閉或高 TPL 的狀態時，最後一秒內的訊息也可能沒存到。
+- 每次開機最多存約 16 MB，避免寫滿磁碟。
+- log 含有記憶體位址，而且沒有加密。`RELEASE` 版沒有 DEBUG 訊息，也不包含這個功能。
+- 存檔會配置記憶體，所以開機程式第一次呼叫 `ExitBootServices` 可能失敗，需要照 UEFI 規範重新取得記憶體配置表再呼叫。
+
+用在自己的平台時，把 `BootLogLib.inf` 附加到韌體內的 `BdsDxe.inf`，並設定 `MemDebugLogLib`，寫法見 `ffa/FfaTestPkg/FfaTestPkg.dsc`；記憶體緩衝區由 `StmmMemoryInitLib` 保留，換平台時要改成自己的做法。
 
 ### 原始碼層級除錯
 
@@ -500,7 +522,7 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 - 測試用 Secure Partition 處理訊息時，非安全世界的中斷會等待（manifest 的 `ns-interrupts-action`）。自己的 Secure Partition 若執行較久而要允許中斷，呼叫端要處理 `FFA_INTERRUPT`，並用 `FFA_RUN` 讓它繼續。
 - 測試涵蓋版本查詢、partition 查詢、direct message（兩種）與記憶體分享（`FFA_MEM_SHARE`）；`FFA_MEM_LEND` 與 notification 沒有測試。
 - 測試用 Secure Partition 只能在開機核心處理共享記憶體，且只能存取 QEMU 的前 1 GB RAM（`./run.sh qemu` 的設定就是 1 GB）。
-- 自己的 DXE driver 由 Shell 載入，不會放進韌體；要在開機過程中自動執行，需另外提供 FDF，這裡沒有包含。
+- 自己的 DXE driver 由 Shell 載入，不會放進韌體；要在開機過程中自動執行，需另外提供 FDF，這裡沒有包含；也可以像 `BootLogLib` 一樣，寫成 library 附加到韌體內的 driver。
 
 ## edk2-build 環境變數
 
