@@ -6,6 +6,7 @@
       "type": "cppdbg",
       "request": "launch",
       "preLaunchTask": "開機",
+      "postDebugTask": "結束開機工作",
       // GDB 在容器內執行，由 run.sh 選擇 docker 或 podman，不開網路連接埠
       "pipeTransport": {
         "pipeCwd": "${workspaceFolder}",
