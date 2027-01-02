@@ -48,6 +48,9 @@
 #define PT_TABLE    0x3
 #define PT_BLOCK    (0x1 | (3 << 8) | (1 << 10))
 #define PT_NS       (1 << 5)                  /* 非安全世界的實體位址 */
+#define PT_PAGE     (0x3 | (3 << 8) | (1 << 10))
+#define PT_RO       (1 << 7)                  /* 唯讀 */
+#define PT_GP       (1 << 50)                 /* 間接跳躍只能到 BTI 指令（guarded page） */
 #define PT_XN       (3 << 53)                 /* 不可執行 */
 
 	.section .text.entry, "ax"
@@ -80,7 +83,12 @@ mmu_on:
 	dsb	nsh
 	isb
 	mrs	x0, sctlr_el1
-	ldr	x1, =0x1005                     /* I、C、M */
+	/* 啟用 PAuth。這個金鑰只來自計時器與位址，不是真正的亂數；產品要改用硬體亂數 */
+	mrs	x1, cntvct_el0
+	msr	apiakeylo_el1, x1
+	eor	x1, x30, x1, ror #13
+	msr	apiakeyhi_el1, x1
+	ldr	x1, =0x80081005                 /* EnIA（PAuth）、WXN（可寫的記憶體一律不可執行）、I、C、M */
 	orr	x0, x0, x1
 	msr	sctlr_el1, x0
 	isb
@@ -316,8 +324,25 @@ l1_table:                                       /* 每項 1 GB */
 	.balign	4096
 l2_table:                                       /* 每項 2 MB。兩個 Secure Partition 的記憶體都對應，才能測試直接存取對方時由 Hafnium 擋下 */
 	.fill	SP1_BASE >> 21, 8, 0
-	.quad	SP1_BASE + PT_BLOCK
-	.quad	SP2_BASE + PT_BLOCK
+	.if	SP_BASE == SP1_BASE
+	.quad	l3_table + PT_TABLE
+	.quad	SP2_BASE + PT_BLOCK + PT_XN
+	.else
+	.quad	SP1_BASE + PT_BLOCK + PT_XN
+	.quad	l3_table + PT_TABLE
+	.endif
+	.balign	4096
+l3_table:                                       /* 自己的記憶體，每項 4 KB。範圍與 ffa-test-sp.ld 相同，其餘不對應 */
+	.fill	4, 8, 0
+	.set	page, 0x4000
+	.rept	12                              /* 程式碼：唯讀 */
+	.quad	SP_BASE + page + PT_PAGE + PT_RO + PT_GP
+	.set	page, page + 0x1000
+	.endr
+	.rept	16                              /* 資料與 stack：不可執行 */
+	.quad	SP_BASE + page + PT_PAGE + PT_XN
+	.set	page, page + 0x1000
+	.endr
 	.balign	4096
 	.space	4096
 stack_top:

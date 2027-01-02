@@ -85,7 +85,7 @@ build_sp() {
   local opt=-O2
   if [ "$BUILD_TYPE" = NOOPT ]; then opt=-O0; fi
   aarch64-linux-gnu-gcc "$opt" -g -Wall -Werror -ffreestanding -mgeneral-regs-only -mstrict-align -fno-stack-protector -fno-pie \
-    -nostdlib -static -DSP_BASE="$2" -Wl,--defsym=SP_BASE="$2" -Wl,--build-id=none -T "$FFA_SRC/sp/ffa-test-sp.ld" \
+    -mbranch-protection=standard -nostdlib -static -DSP_BASE="$2" -Wl,--defsym=SP_BASE="$2" -Wl,--build-id=none -T "$FFA_SRC/sp/ffa-test-sp.ld" \
     -o "$out/$1.elf" "$FFA_SRC/sp/ffa-test-sp.S" "$FFA_SRC/sp/ffa-test-sp-mem.c"
   aarch64-linux-gnu-objcopy -O binary "$out/$1.elf" "$out/$1.bin"
 }

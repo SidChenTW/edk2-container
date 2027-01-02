@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (48 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window, the debugger and attack protections; 45 for `DEBUG` and `RELEASE`, which leave out the debugger) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (51 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window, the debugger and attack protections; 48 for `DEBUG` and `RELEASE`, which leave out the debugger) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -488,10 +488,10 @@ Limitations:
 | TF-A BL31 (EL3, 4 CPUs) | Must be blocked | Must be blocked | Must be blocked |
 | Hafnium (S-EL2, 4 CPUs) | Must be blocked | Must be blocked | Must be blocked |
 | StandaloneMM (S-EL0, MM Core and MM driver) | Must be blocked | Must be blocked | Must be blocked |
+| Test secure partitions (S-EL1, both; 4 CPUs for `ffa-test-sp`) | Must be blocked | Must be blocked | Must be blocked (executes ordinary data instead, because only the boot CPU has a stack) |
 | UEFI | Not enabled | Not enabled | Must be blocked |
-| Test secure partitions | Not enabled | Not enabled | Not enabled |
 
-The items that are not enabled do not affect the result, but every test run prints them. UEFI has no PAuth or BTI because this EDK2 version sets up neither the keys nor the page tables for them. TF-A BL1 and BL2, and the strength of the keys, are not tested; on the QEMU platform neither TF-A nor Hafnium uses truly random keys, so do not use them in a product.
+The items that are not enabled do not affect the result, but every test run prints them. UEFI has no PAuth or BTI because this EDK2 version sets up neither the keys nor the page tables for them. TF-A BL1 and BL2, and the strength of the keys, are not tested; on the QEMU platform TF-A, Hafnium and the test secure partitions do not use truly random keys, so do not use them in a product.
 
 ### FF-A limitations
 
