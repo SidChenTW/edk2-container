@@ -22,6 +22,24 @@
           "endsPattern": "已開機到 UEFI Shell"
         }
       }
+    },
+    {
+      // 除錯結束時執行。QEMU 關閉後「開機」還會短暫留在執行中的清單，
+      // 這時按「重新開始」，VS Code 會沿用它而不重新開機，所以要先結束它
+      "label": "結束開機工作",
+      "type": "shell",
+      "command": "${input:terminateBoot}",
+      "hide": true,
+      "presentation": { "reveal": "never", "close": true },
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "terminateBoot",
+      "type": "command",
+      "command": "workbench.action.tasks.terminate",
+      "args": "開機"
     }
   ]
 }
