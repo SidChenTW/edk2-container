@@ -243,6 +243,53 @@ EOF
     | while read -r c p; do echo "      注意：$c 沒有啟用 $p（已知限制，見 README）"; done
 fi
 
+echo "== 10. 開機 log 存到磁碟（BootLogLib）=="
+# 沿用第 6 節的磁碟，所以那次開機的 log 應該在這次開機時改名保留。這次執行會永遠停住的程式，模擬韌體當掉。
+if [ "$BUILD_TYPE" = RELEASE ]; then skip "開機 log 存到磁碟" "RELEASE 版沒有 DEBUG 訊息"
+elif [ "${SKIP_QEMU:-0}" = 1 ]; then skip "開機 log 存到磁碟" "SKIP_QEMU=1"
+elif [ ! -s "$ESP/bootlog.txt" ]; then bad "開機 log 存到磁碟" "磁碟上的 log 是沒有序列埠時唯一的線索" "第 6 節開機後沒有 $ESP/bootlog.txt"
+else
+  # 序列埠的 log 混有 Shell 與安全世界的輸出，所以略過 UEFI 之前的部分，再比對只由 UEFI 印出的訊息：
+  # DXE 之前的訊息、每一個載入的 driver，以及關機前的訊息。QEMU 的虛擬磁碟會把檔名改成小寫
+  missing=
+  for m in 'PlatformPeim: PL011 UART (debug)' 'Loading driver at' 'InstallProtocolInterface:' 'DXE ResetSystem2: ResetType'; do
+    serial=$(sed '1,/UEFI firmware (version/d' "$LOG" | grep -ao "$m" | wc -l); disk=$(grep -ao "$m" "$ESP/bootlog.txt" | wc -l)
+    if [ "$serial" -eq 0 ] || [ "$serial" -ne "$disk" ]; then missing="$missing [$m] 序列埠 $serial 次、磁碟 $disk 次；"; fi
+  done
+  if [ -z "$missing" ]; then ok "磁碟上的 log 與序列埠一致，包含找到磁碟之前與關機前的訊息"
+  else bad "磁碟上的 log 與序列埠一致，包含找到磁碟之前與關機前的訊息" "少了一段的 log 會讓人誤判問題發生的位置" "$missing 見 $ESP/bootlog.txt"; fi
+
+  cp "$ESP/bootlog.txt" "$LOG_DIR/bootlog-first.txt"
+  cp "$EDK2_DIR/Build/ArmVirtQemuKernel-AArch64/${BUILD_TYPE}_${TOOLCHAIN}/AARCH64/BootLogTest.efi" "$ESP/"
+  printf '%s\r\n' fs0:BootLogTest.efi > "$ESP/startup.nsh"
+  ESP_DIR=$ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" </dev/null >"$LOG_DIR/qemu-bootlog.log" 2>&1 &
+  hang=$!
+  # 直接結束 QEMU，不經過 UEFI 的關機流程
+  if timeout "$QEMU_TIMEOUT" sh -c "until grep -aq 'BOOT_LOG_TEST: hanging' '$ESP/bootlog.txt'; do sleep 1; done"; then ok "韌體停住後，之前的 log 已經在磁碟上"
+  else bad "韌體停住後，之前的 log 已經在磁碟上" "最需要 log 的時候就是韌體當掉的時候；只在正常關機時存檔沒有幫助" "見 $LOG_DIR/qemu-bootlog.log"; fi
+  kill $hang 2>/dev/null; wait $hang 2>/dev/null
+  if cmp -s "$ESP/bootlog.old" "$LOG_DIR/bootlog-first.txt"; then ok "上一次開機的 log 保留在 BOOTLOG.OLD"
+  else bad "上一次開機的 log 保留在 BOOTLOG.OLD" "開機失敗後要再開一次機才能讀磁碟；若被蓋掉，就看不到失敗那次的 log" "見 $ESP"; fi
+
+  # 剛進入 DXE、還沒有磁碟 driver 時就重新啟動，等同於那時停住後按下 reset。用全新的磁碟，才能確認第一次沒有存到
+  RST_ESP=$LOG_DIR/esp-reset
+  RST_LOG=$LOG_DIR/qemu-reset.log
+  rm -rf "$RST_ESP" "$RST_LOG"
+  keys=$(mktemp -u); mkfifo "$keys"
+  ESP_DIR=$RST_ESP timeout "$QEMU_TIMEOUT" edk2-qemu aarch64-ffa "$BUILD_TYPE" <"$keys" >"$RST_LOG" 2>&1 &
+  qemu=$!
+  exec 3>"$keys"
+  until grep -aq "Loading DxeCore at" "$RST_LOG" 2>/dev/null || ! kill -0 $qemu 2>/dev/null; do sleep 0.02; done
+  printf '\001csystem_reset\n' >&3   # Ctrl-A C 切換到 QEMU 的 monitor
+  timeout "$QEMU_TIMEOUT" sh -c "until grep -aq 'BootLog: recovered the previous boot' '$RST_ESP/bootlog.txt' 2>/dev/null; do sleep 1; done"
+  exec 3>&-
+  kill $qemu 2>/dev/null; wait $qemu 2>/dev/null; rm -f "$keys"
+  old=$(sed -n '/===== BootLog: previous boot/,/===== BootLog: this boot/p' "$RST_ESP/bootlog.txt" 2>/dev/null)
+  if [ ! -e "$RST_ESP/bootlog.old" ] && grep -aq "Loading DxeCore at" <<<"$old" \
+     && ! grep -aq "EntryPoint=0x00000000000" <<<"$(tail -n 2 <<<"$old")"; then ok "找到磁碟之前就停住時，重新啟動後能取回那次的 log"
+  else bad "找到磁碟之前就停住時，重新啟動後能取回那次的 log" "這個階段還不能寫磁碟，log 只在記憶體；最後一行也必須是停住的位置，不能混入下一次開機的訊息" "見 $RST_ESP 與 $RST_LOG"; fi
+fi
+
 echo
 echo "結果：PASS $PASS / FAIL $FAIL / SKIP $SKIP（log：$LOG_DIR）"
 [ $FAIL -eq 0 ]

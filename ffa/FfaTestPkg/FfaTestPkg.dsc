@@ -13,8 +13,27 @@
   ArmFfaLib|MdeModulePkg/Library/ArmFfaLib/ArmFfaDxeLib.inf
   ArmFfaMemMgmtLib|MdePkg/Library/ArmFfaMemMgmtLib/ArmFfaMemMgmtLib.inf
   ArmSvcLib|MdePkg/Library/ArmSvcLib/ArmSvcLib.inf
-  # 把 UEFI 與 StandaloneMM 的共用緩衝區（下面的 PcdMmBufferBase）標示為保留
+  # 把 UEFI 與 StandaloneMM 的共用緩衝區（下面的 PcdMmBufferBase）與 DEBUG log 的緩衝區標示為保留
   MemoryInitPeiLib|FfaTestPkg/StmmMemoryInitLib/StmmMemoryInitLib.inf
+
+# 所有 DEBUG 訊息除了送到序列埠，也放進記憶體，由下面的 BootLogLib 存到磁碟。RELEASE 版沒有 DEBUG 訊息
+!if $(TARGET) != RELEASE
+[LibraryClasses]
+  MemDebugLogLib|OvmfPkg/Library/MemDebugLogLib/MemDebugLogDxeLib.inf
+
+[LibraryClasses.common.SEC]
+  MemDebugLogLib|OvmfPkg/Library/MemDebugLogLib/MemDebugLogSecLib.inf
+
+[LibraryClasses.common.DXE_RUNTIME_DRIVER]
+  MemDebugLogLib|OvmfPkg/Library/MemDebugLogLib/MemDebugLogRtLib.inf
+
+[PcdsFixedAtBuild]
+  # 緊接在下面的 PcdMmBufferBase 之前。0x200 頁（2 MB）是 MemDebugLogLib 的上限
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfEarlyMemDebugLogBase|0x5fc00000
+  gUefiOvmfPkgTokenSpaceGuid.PcdMemDebugLogPages|0x200
+  # 設為 0，MemDebugLogLib 才不會在一開機就清除緩衝區；改由 StmmMemoryInitLib 先保留上一次開機的 log 再清除
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfEarlyMemDebugLogSize|0
+!endif
 
 [PcdsFixedAtBuild]
   # 與 ffa/sp/stmm.dts 的 ns_comm_buffer 相同
@@ -36,6 +55,15 @@
     <LibraryClasses>
       NULL|MdeModulePkg/Library/ArmFfaLib/ArmFfaDxeLib.inf
   }
+
+!if $(TARGET) != RELEASE
+  # 把 DEBUG log 存到磁碟的 BOOTLOG.TXT。同樣附加在韌體內的 driver，開機時自動執行
+  MdeModulePkg/Universal/BdsDxe/BdsDxe.inf {
+    <LibraryClasses>
+      NULL|FfaTestPkg/BootLogLib/BootLogLib.inf
+  }
+  FfaTestPkg/BootLogTest.inf
+!endif
 
   FfaTestPkg/FfaTest.inf
   FfaTestPkg/FfaLibTest.inf

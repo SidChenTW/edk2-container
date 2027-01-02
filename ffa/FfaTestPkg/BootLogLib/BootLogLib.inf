@@ -1,0 +1,42 @@
+## @file
+#  把開機過程的 DEBUG log 存到系統磁碟，見 BootLogLib.c。
+#
+#  SPDX-License-Identifier: MIT
+##
+
+[Defines]
+  INF_VERSION                    = 0x00010005
+  BASE_NAME                      = BootLogLib
+  FILE_GUID                      = 5d0c7b8e-2f64-4e19-9a3b-c1e8f70d4a26
+  MODULE_TYPE                    = DXE_DRIVER
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = NULL|DXE_DRIVER
+  CONSTRUCTOR                    = BootLogLibConstructor
+
+[Sources]
+  BootLogLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  OvmfPkg/OvmfPkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DebugLib
+  HobLib
+  MemoryAllocationLib
+  UefiBootServicesTableLib
+  UefiLib
+
+[Protocols]
+  gEfiResetNotificationProtocolGuid
+  gEfiSimpleFileSystemProtocolGuid
+
+[Guids]
+  gEfiEventBeforeExitBootServicesGuid
+  gEfiFileInfoGuid
+  gMemDebugLogHobGuid
+
+[Depex]
+  gEfiResetNotificationProtocolGuid

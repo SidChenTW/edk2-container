@@ -1,5 +1,5 @@
 ## @file
-#  取代 ArmVirtMemoryInitPeiLib：把 UEFI 與 StandaloneMM 的共用緩衝區標示為保留。
+#  取代 ArmVirtMemoryInitPeiLib：把 UEFI 與 StandaloneMM 的共用緩衝區與 DEBUG log 的緩衝區標示為保留。
 #
 #  SPDX-License-Identifier: BSD-2-Clause-Patent
 ##
@@ -21,18 +21,23 @@
   EmbeddedPkg/EmbeddedPkg.dec
   ArmPkg/ArmPkg.dec
   ArmVirtPkg/ArmVirtPkg.dec
+  OvmfPkg/OvmfPkg.dec
   UefiCpuPkg/UefiCpuPkg.dec
 
 [LibraryClasses]
   ArmMmuLib
   ArmVirtMemInfoLib
   BaseLib
+  BaseMemoryLib
+  CacheMaintenanceLib
   DebugLib
   HobLib
+  MemDebugLogLib
   PcdLib
 
 [Guids]
   gArmVirtSystemMemorySizeGuid
+  gMemDebugLogHobGuid
 
 [FeaturePcd]
   gEmbeddedTokenSpaceGuid.PcdPrePiProduceMemoryTypeInformationHob
@@ -40,6 +45,8 @@
 [FixedPcd]
   gArmTokenSpaceGuid.PcdMmBufferBase
   gArmTokenSpaceGuid.PcdMmBufferSize
+  gUefiOvmfPkgTokenSpaceGuid.PcdOvmfEarlyMemDebugLogBase
+  gUefiOvmfPkgTokenSpaceGuid.PcdMemDebugLogPages
 
 [Pcd]
   gArmTokenSpaceGuid.PcdSystemMemoryBase
