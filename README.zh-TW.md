@@ -10,7 +10,7 @@
 
 ## 已驗證環境
 
-每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 42 項，含 QEMU 開機、FF-A、圖形視窗、除錯與開機 log 測試；`DEBUG` 不含除錯，為 39 項；`RELEASE` 也不含開機 log，為 35 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
+每個 PR 都會由 CI 執行 `./run.sh test`（`NOOPT` 52 項，含 QEMU 開機、FF-A、圖形視窗、除錯、攻擊防護與開機 log 測試；`DEBUG` 不含除錯，為 49 項；`RELEASE` 也不含開機 log，為 45 項），使用 EDK2 `edk2-stable202608`、toolchain `GCC`：
 
 | 主機 | Docker | Podman |
 |---|---|---|
@@ -113,6 +113,7 @@ edk2-container/
 ├── tests/
 │   ├── env-test.sh        # 環境驗證測試（./run.sh test）
 │   ├── gdb-ffa.py         # 測試用：在 FF-A 的每一層設中斷點
+│   ├── gdb-protections.py # 測試用：模擬攻擊，確認 CPU 會擋下
 │   └── vnc-type.py        # 測試用：在圖形視窗輸入指令
 └── work/                  # 掛載到容器 /work（不進 git）
     ├── edk2/              # EDK2 原始碼與 Build/ 輸出
@@ -243,7 +244,8 @@ SKIP_QEMU=1 ./run.sh test      # 跳過 QEMU，只檢查環境與產物
 | 6. 開機與 FF-A | 在 QEMU 從虛擬 FAT 磁碟啟動 build 出的 `Shell.efi`，執行 `FfaTest.efi`（直接發 SMC）、`FfaLibTest.efi` 與 `FfaLibTestDxe.efi`（用 `ArmFfaLib`）：查 FF-A 版本、用 UUID 找到 Secure Partition、收發 direct message，並確認 UEFI 不能冒充 Secure Partition 傳訊息；再執行 `FfaMemShare.efi` 測試記憶體分享、`FfaDirectMsg2.efi` 測試 direct message 2、`FfaMultiSp.efi` 測試兩個 Secure Partition 之間的隔離、`FfaMultiCore.efi` 測試多核心同時呼叫、`FfaStmmTest.efi` 測試呼叫 StandaloneMM；並確認 SPMC 是 Hafnium | 能編譯不代表能開機；TF-A、Hafnium、Secure Partition、manifest 與 EDK2 要全部接對才會通 |
 | 7. 圖形視窗 | 用與瀏覽器相同的連線，確認 Shell 與 log 都會拒絕錯誤的密碼、畫面會更新、輸入的指令會由 UEFI Shell 執行，且 log 即時送到網頁 | 少了顯示或鍵盤的 driver，視窗仍會開啟，但沒有畫面或不能輸入 |
 | 8. 原始碼層級除錯 | 只在 `NOOPT` 執行：用 GDB 讓同一個請求依序停在 UEFI、TF-A、Hafnium 與 Secure Partition 的原始碼，再停在 StandaloneMM 的 MM driver，並比對各層看到的資料；離開 GDB 後韌體繼續執行；並用與 VS Code 相同的方式連線與暫停 | 各層的載入位址來源不同；算錯時中斷點不會停，或停在不相干的程式碼 |
-| 9. 開機 log 存到磁碟 | 在 `DEBUG` 與 `NOOPT` 執行：比對磁碟上的 log 與序列埠；執行會永遠停住的 `BootLogTest.efi`，確認停住前的訊息已在磁碟上，且上一次開機的 log 有保留；在找到磁碟之前重新啟動，確認能取回那次的 log | 最需要 log 的時候是韌體當掉時，只在正常關機時存檔沒有幫助 |
+| 9. 攻擊防護 | 在執行中的韌體模擬攻擊，確認 CPU 會擋下（見[必須開啟的保護](#必須開啟的保護)） | 編譯選項有開不代表執行時有作用，而且少了保護，其他功能仍然正常，不會發現 |
+| 10. 開機 log 存到磁碟 | 在 `DEBUG` 與 `NOOPT` 執行：比對磁碟上的 log 與序列埠；執行會永遠停住的 `BootLogTest.efi`，確認停住前的訊息已在磁碟上，且上一次開機的 log 有保留；在找到磁碟之前重新啟動，確認能取回那次的 log | 最需要 log 的時候是韌體當掉時，只在正常關機時存檔沒有幫助 |
 
 可調變數（主機端設定即可轉傳）：`BUILD_TYPE`（預設 `DEBUG`）、`TOOLCHAIN`、`EDK2_REF`、`SKIP_QEMU`、`QEMU_TIMEOUT`（預設 180 秒）。
 
@@ -506,6 +508,20 @@ QEMU 以 4 個 CPU 開機，UEFI 只使用開機核心，其他核心要透過 M
 - 沒有 UEFI 變數服務；變數仍由原本的 driver 處理。
 - 自己發 direct message 而被拒絕時，回覆的 x3 是負的 FF-A 錯誤碼；成功時是 `0xC4000061`。EDK2 原本用 Hafnium `v2.16.0` 不接受的 `FFA_ERROR` 回覆，呼叫的核心會永遠停住，所以由 `ffa/FfaTestPkg/StmmSvcLib/` 換掉。EDK2 的 `ArmMmCommunication.efi` 不檢查 x3。
 - `DEBUG` 版的 StandaloneMM 收到沒有 driver 登記的 GUID 時會 ASSERT 並停住，所以這項只在 `RELEASE` 測試。MM driver 的處理函式回傳錯誤碼時也一樣，請把錯誤放在回覆的資料內。
+
+### 必須開啟的保護
+
+`./run.sh test` 會在下列元件執行到一半時改寫暫存器，讓 CPU 執行被竄改後的指令，確認發生預期的例外。任何一項被關掉，測試就會失敗：
+
+| 元件 | PAuth：用沒有簽章的位址返回 | BTI：間接跳躍到不合法的進入點 | XN：執行 stack 上的資料 |
+|---|---|---|---|
+| TF-A BL31（EL3，4 個核心） | 必須擋下 | 必須擋下 | 必須擋下 |
+| Hafnium（S-EL2，4 個核心） | 必須擋下 | 必須擋下 | 必須擋下 |
+| StandaloneMM（S-EL0，MM Core 與 MM driver） | 必須擋下 | 必須擋下 | 必須擋下 |
+| UEFI | 沒有啟用 | 沒有啟用 | 必須擋下 |
+| 測試用 Secure Partition | 沒有啟用 | 沒有啟用 | 沒有啟用 |
+
+沒有啟用的項目不影響測試結果，但每次測試都會印出來。UEFI 沒有 PAuth 與 BTI，是因為這版 EDK2 不會設定金鑰與頁表。測試不包含 TF-A 的 BL1、BL2，也不檢查金鑰的強度；TF-A 與 Hafnium 在 QEMU 平台的金鑰都不是真正的亂數，不可用於產品。
 
 ### FF-A 的限制
 

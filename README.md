@@ -10,7 +10,7 @@ A development environment for building [EDK2](https://github.com/tianocore/edk2)
 
 ## Verified environment
 
-CI runs `./run.sh test` (42 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window, the debugger and the boot log; 39 for `DEBUG`, which leaves out the debugger; 35 for `RELEASE`, which also leaves out the boot log) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
+CI runs `./run.sh test` (52 checks for `NOOPT`, including a QEMU boot, the FF-A test, the graphical window, the debugger, attack protections and the boot log; 49 for `DEBUG`, which leaves out the debugger; 45 for `RELEASE`, which also leaves out the boot log) on every pull request, with EDK2 `edk2-stable202608` and toolchain `GCC`:
 
 | Host | Docker | Podman |
 |---|---|---|
@@ -113,6 +113,7 @@ edk2-container/
 ├── tests/
 │   ├── env-test.sh        # Environment validation tests (./run.sh test)
 │   ├── gdb-ffa.py         # Test helper: sets breakpoints in every FF-A layer
+│   ├── gdb-protections.py # Test helper: simulates attacks and checks that the CPU blocks them
 │   └── vnc-type.py        # Test helper: types a command in the graphical window
 └── work/                  # Mounted at /work in the container (not in git)
     ├── edk2/              # EDK2 source and Build/ output
@@ -243,7 +244,8 @@ SKIP_QEMU=1 ./run.sh test      # Skip QEMU; check only the environment and build
 | 6. Boot and FF-A | Boots the built `Shell.efi` from a virtual FAT disk in QEMU and runs `FfaTest.efi` (raw SMCs), `FfaLibTest.efi` and `FfaLibTestDxe.efi` (using `ArmFfaLib`): queries the FF-A version, finds the secure partition by UUID, exchanges a direct message, and checks that UEFI cannot send one while pretending to be a secure partition; then runs `FfaMemShare.efi` to test memory sharing, `FfaDirectMsg2.efi` to test direct message 2, `FfaMultiSp.efi` to test isolation between two secure partitions, `FfaMultiCore.efi` to test calls from several CPUs at once, and `FfaStmmTest.efi` to test calls to StandaloneMM; also checks that the SPMC is Hafnium | Building is not booting; it works only if TF-A, Hafnium, the secure partition, its manifest and EDK2 all fit together |
 | 7. Graphical window | Over the same connection a browser uses: both the Shell and the log refuse a wrong password, the screen updates, typed commands run in the UEFI Shell, and the log reaches the page live | Without display or keyboard drivers the window still opens, but shows nothing or takes no input |
 | 8. Source-level debugging | `NOOPT` only: GDB stops the same request in the UEFI, TF-A, Hafnium and secure partition sources in turn, then in the StandaloneMM driver, and compares the data each layer sees; the firmware keeps running after GDB leaves; also attaches and pauses the way VS Code does | Each layer gets its load address from a different place; a wrong one makes breakpoints miss or stop in unrelated code |
-| 9. Boot log on disk | `DEBUG` and `NOOPT` only: compares the log on disk with the serial port; runs `BootLogTest.efi`, which hangs forever, and checks that the messages before the hang are on disk and that the previous boot's log is kept; resets before the disk is found and checks that the log of that boot is recovered | A log is needed most when the firmware hangs; saving it only on a clean shutdown would not help |
+| 9. Attack protections | Simulates attacks on the running firmware and checks that the CPU blocks them (see [Required protections](#required-protections)) | A compiler option does not prove that a protection works at run time, and nothing else breaks when one is missing |
+| 10. Boot log on disk | `DEBUG` and `NOOPT` only: compares the log on disk with the serial port; runs `BootLogTest.efi`, which hangs forever, and checks that the messages before the hang are on disk and that the previous boot's log is kept; resets before the disk is found and checks that the log of that boot is recovered | A log is needed most when the firmware hangs; saving it only on a clean shutdown would not help |
 
 Tunable variables (set on the host; forwarded automatically): `BUILD_TYPE` (default `DEBUG`), `TOOLCHAIN`, `EDK2_REF`, `SKIP_QEMU`, `QEMU_TIMEOUT` (default 180 seconds).
 
@@ -506,6 +508,20 @@ Limitations:
 - There is no UEFI variable service; variables are still handled by the original driver.
 - If you send your own direct message and it is rejected, x3 of the reply is a negative FF-A error code; on success it is `0xC4000061`. EDK2 itself replies with `FFA_ERROR`, which Hafnium `v2.16.0` does not accept, so the calling CPU would hang forever; `ffa/FfaTestPkg/StmmSvcLib/` replaces that reply. EDK2's `ArmMmCommunication.efi` does not check x3.
 - A `DEBUG` StandaloneMM hits an ASSERT and stops when it receives a GUID with no registered driver, so this is tested only in `RELEASE`. The same happens if an MM driver's handler returns an error code, so put errors in the reply data instead.
+
+### Required protections
+
+`./run.sh test` rewrites registers while each component below is running, makes the CPU execute the hijacked instruction, and checks for the expected exception. The test fails if any of these is turned off:
+
+| Component | PAuth: return to an unsigned address | BTI: indirect branch to an invalid target | XN: execute data on the stack |
+|---|---|---|---|
+| TF-A BL31 (EL3, 4 CPUs) | Must be blocked | Must be blocked | Must be blocked |
+| Hafnium (S-EL2, 4 CPUs) | Must be blocked | Must be blocked | Must be blocked |
+| StandaloneMM (S-EL0, MM Core and MM driver) | Must be blocked | Must be blocked | Must be blocked |
+| UEFI | Not enabled | Not enabled | Must be blocked |
+| Test secure partitions | Not enabled | Not enabled | Not enabled |
+
+The items that are not enabled do not affect the result, but every test run prints them. UEFI has no PAuth or BTI because this EDK2 version sets up neither the keys nor the page tables for them. TF-A BL1 and BL2, and the strength of the keys, are not tested; on the QEMU platform neither TF-A nor Hafnium uses truly random keys, so do not use them in a product.
 
 ### FF-A limitations
 
